@@ -43,7 +43,7 @@ export function convertStorylane(data, rid) {
     const key = `page:${page.id}`;
     if (!images.some((i) => i.key === key)) images.push({ key, url: page.file_url });
     cur = { id: rid(8), title: title || `Step ${steps.length + 1}`, caption: "", options: [], hl: [],
-            w: d.width, h: d.height, _image: key, _page: page.id, _auto: !title };
+            w: Math.round(d.width), h: Math.round(d.height), _image: key, _page: page.id, _auto: !title };
     steps.push(cur);
     return cur;
   };
@@ -52,6 +52,17 @@ export function convertStorylane(data, rid) {
     const page = pages[w.page_id];
     const root = w.options?.root || {};
     const descHtml = w.options?.description?.value ?? w.description ?? "";
+    if (w.kind === "media" && /^https:\/\//i.test(w.image_url || "")) {
+      // An image pop-up: becomes its own step showing that image, with the text as the intro.
+      const key = `media:${w.id}`;
+      images.push({ key, url: w.image_url });
+      const [head, body] = splitHeading(descHtml);
+      const title = htmlToText(w.title) || head;
+      cur = { id: rid(8), title: title || shorten(body) || `Step ${steps.length + 1}`, caption: body || title || " ", options: [], hl: [],
+              w: 0, h: 0, _image: key, _page: `media:${w.id}`, _auto: false };
+      steps.push(cur);
+      continue;
+    }
     if (!page || page.kind !== "image" || !page.file_url) { skip(page?.kind === "video" || /video/.test(w.kind) ? "video steps" : "steps without a screenshot"); continue; }
 
     if (w.kind === "popup" || w.kind === "modal") {
@@ -69,26 +80,33 @@ export function convertStorylane(data, rid) {
     if (w.kind === "hotspot" || w.kind === "tooltip" || w.kind === "callout" || w.kind === "guide") {
       const s = cur && cur._page === page.id ? cur : newStep(page);
       const off = root.offset || { x: 50, y: 50 };
-      const dw = 3, dh = Math.round(3 * s.w / s.h * 10) / 10;
       const [head, body] = splitHeading(descHtml);
+      const rect = root.backdropRect;
+      // Only a real spotlight becomes a box; Storylane's default 10x12 rect is a placeholder, so those become a dot at the anchor.
+      const boxed = root.hasSpotlight && rect && isFinite(rect.left) && isFinite(rect.top) && rect.width > 0 && rect.height > 0 && !(rect.width === 10 && rect.height === 12);
+      const r1 = (n) => Math.round(n * 10) / 10;
+      let geo;
+      if (boxed) {
+        const x = Math.max(0, Math.min(99, +rect.left)), y = Math.max(0, Math.min(99, +rect.top));
+        geo = { x: r1(x), y: r1(y), w: r1(Math.min(100 - x, +rect.width)), h: r1(Math.min(100 - y, +rect.height)), kind: root.hasSpotlight ? "box" : "outline" };
+      } else {
+        const dw = 3, dh = r1(3 * s.w / s.h);
+        geo = { x: r1(Math.max(0, Math.min(100 - dw, +off.x - dw / 2))), y: r1(Math.max(0, Math.min(100 - dh, +off.y - dh / 2))), w: dw, h: dh, kind: "dot" };
+      }
       s.hl.push({
-        id: rid(8),
-        x: Math.max(0, Math.min(100 - dw, +off.x - dw / 2)),
-        y: Math.max(0, Math.min(100 - dh, +off.y - dh / 2)),
-        w: dw, h: dh,
+        id: rid(8), ...geo,
         title: htmlToText(w.title) || head,
         text: body || head,
-        kind: "dot",
         pos: SIDE[String(root.alignment || "")[0]] || "auto",
         target: "",
-        btn: !!root.next_button,
+        btn: w.kind === "hotspot" ? !!root.next_button : root.next_button !== false,
       });
       if (s._auto) { const t = s.hl[0].title || s.hl[0].text; s.title = shorten(t) || s.title; s._auto = false; }
       if (w.presenter_notes) notes[s.id] = [notes[s.id], htmlToText(w.presenter_notes)].filter(Boolean).join("\n\n");
-      accent ||= root.beaconColor || "";
+      accent ||= root.beaconColor || w.options?.cta?.backgroundColor?.hex || "";
       continue;
     }
-    skip(w.kind === "lead_form" || w.kind === "form" ? "lead forms" : `${pretty(w.kind || "other")} steps`);
+    skip(/lead|form/.test(w.kind || "") ? "lead forms" : `${pretty(w.kind || "other")} steps`);
   }
 
   if (!steps.length) throw new Error("No screenshot steps found in this demo.");

@@ -43,6 +43,25 @@ async function storylaneData(host: string, id: string) {
   return JSON.parse(raw);
 }
 
+// Reads width/height from a PNG, JPEG, GIF or WebP header (for image pop-ups, whose size Storylane doesn't store).
+function imageSize(b: Uint8Array): { w: number; h: number } | null {
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  if (b.length > 24 && b[0] === 0x89 && b[1] === 0x50) return { w: dv.getUint32(16), h: dv.getUint32(20) };
+  if (b.length > 10 && b[0] === 0x47 && b[1] === 0x49) return { w: dv.getUint16(6, true), h: dv.getUint16(8, true) };
+  if (b.length > 30 && String.fromCharCode(b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]) === "WEBPVP8X")
+    return { w: 1 + (b[24] | b[25] << 8 | b[26] << 16), h: 1 + (b[27] | b[28] << 8 | b[29] << 16) };
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) { i++; continue; }
+      const m = b[i + 1], len = dv.getUint16(i + 2);
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: dv.getUint16(i + 7), h: dv.getUint16(i + 5) };
+      i += 2 + len;
+    }
+  }
+  return null;
+}
+
 async function upload(path: string, bytes: Uint8Array, type: string) {
   const r = await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}/${path}`, {
     method: "POST",
@@ -77,19 +96,25 @@ Deno.serve(async (req) => {
 
     // Copy screenshots (and logo) into our own storage, a few at a time.
     const urlFor: Record<string, { path: string; url: string; tag: string; type: string }> = {};
+    const sizes: Record<string, { w: number; h: number } | null> = {};
     for (let i = 0; i < images.length; i += 4) {
       await Promise.all(images.slice(i, i + 4).map(async (img: { key: string; url: string }) => {
         const r = await fetch(img.url, { headers: { "User-Agent": UA } });
         if (!r.ok) throw new Error(`Couldn't download a screenshot (${r.status}).`);
         const type = (r.headers.get("content-type") || "image/png").split(";")[0].trim();
         const path = `${demoId}/${rid(12)}.${EXT[type] ?? "png"}`;
-        const url = await upload(path, new Uint8Array(await r.arrayBuffer()), type);
+        const bytes = new Uint8Array(await r.arrayBuffer());
+        const url = await upload(path, bytes, type);
         uploaded.push(path);
         urlFor[img.key] = { path, url, tag: "plain", type };
+        sizes[img.key] = imageSize(bytes);
       }));
     }
 
-    const steps = demo.steps.map(({ _image, _page, _auto, ...s }: Record<string, unknown>) => ({ ...s, asset: urlFor[_image as string] }));
+    const steps = demo.steps.map(({ _image, _page, _auto, ...s }: Record<string, any>) => {
+      if (!s.w || !s.h) { const z = sizes[_image] || { w: 1600, h: 900 }; s.w = z.w; s.h = z.h; }
+      return { ...s, asset: urlFor[_image as string] };
+    });
     const content = { ...demo, logo: demo.logo ? { asset: urlFor.logo } : null, steps };
     const row = {
       id: demoId,
