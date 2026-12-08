@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "Syntrove Demo Recorder",
+  "version": "1.0.0",
+  "description": "Click through your product and every screen is captured, with a hotspot where you clicked. Then finish the demo in Syntrove Demos.",
+  "permissions": ["activeTab", "scripting", "storage", "unlimitedStorage", "tabs"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Syntrove Demo Recorder",
+    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png" }
+  },
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "commands": {
+    "capture-now": {
+      "suggested_key": { "default": "Alt+Shift+S", "mac": "Alt+Shift+S" },
+      "description": "Capture this screen now (while recording)"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://demo.syntrove.com/*", "https://syntrove-demos.netlify.app/*"],
+      "js": ["handoff.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

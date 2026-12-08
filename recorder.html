@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Syntrove Demo Recorder</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Poppins:wght@600&display=swap" rel="stylesheet">
+<style>
+  :root{--ink:#1d1b4b;--mute:#62607e;--line:#e4e3ec;--acc:#2b2580;--hl:#f3d63a}
+  *{box-sizing:border-box}
+  body{margin:0;font:16px/1.6 Inter,system-ui,sans-serif;color:var(--ink);background:#fff}
+  .w{max-width:760px;margin:0 auto;padding:48px 20px 64px}
+  h1{font:600 clamp(28px,4vw,40px)/1.15 Poppins,Inter,sans-serif;margin:0 0 12px}
+  h2{font:600 20px Poppins,Inter,sans-serif;margin:36px 0 8px}
+  p{margin:0 0 12px;color:var(--mute)}
+  .btn{display:inline-flex;align-items:center;gap:8px;background:var(--acc);color:#fff;text-decoration:none;font-weight:600;padding:12px 20px;border-radius:10px;margin:8px 0 4px}
+  ol{padding-left:22px}li{margin:8px 0}
+  code,kbd{font:14px ui-monospace,monospace;background:#f3f3f7;border:1px solid var(--line);border-radius:5px;padding:1px 6px}
+  .back{color:var(--acc);font-weight:600;text-decoration:none}
+  .note{background:#fff8d6;border-radius:10px;padding:12px 16px;color:#5a4500;margin-top:20px}
+</style>
+</head>
+<body><div class="w">
+<a class="back" href="/">← Syntrove Demos</a>
+<h1 style="margin-top:20px">Syntrove Demo Recorder for Chrome</h1>
+<p>Turn it on, click through the product as you normally would, and every screen is captured in order, with a hotspot where you clicked. When you stop, the screens open in Syntrove Demos as a new demo, or are added to an existing one, ready for text, buttons and paths.</p>
+<a class="btn" href="/syntrove-demo-recorder.zip" download>Download the recorder (.zip)</a>
+<p style="font-size:13px">Works in Google Chrome, Microsoft Edge and Brave on a Mac or PC. It doesn't run on iPad or phone browsers.</p>
+
+<h2>Install (one time, about a minute)</h2>
+<ol>
+  <li>Unzip <code>syntrove-demo-recorder.zip</code>. You'll get a folder called <code>extension</code>. Keep it somewhere permanent, such as Documents.</li>
+  <li>In Chrome, go to <code>chrome://extensions</code>.</li>
+  <li>Turn on <b>Developer mode</b> (top right).</li>
+  <li>Click <b>Load unpacked</b> and choose the <code>extension</code> folder.</li>
+  <li>Click the puzzle-piece icon in Chrome's toolbar and pin <b>Syntrove Demo Recorder</b>.</li>
+</ol>
+
+<h2>Record a demo</h2>
+<ol>
+  <li>Open the product page you want to start from and sign in to it.</li>
+  <li>Click the recorder icon. Optionally pick <b>Set dimensions</b> (1440 × 900 recommended), then <b>Record new demo</b>.</li>
+  <li>Click through the product. Each click saves the screen as it was just before the click. The icon shows how many screens you have.</li>
+  <li>To capture a screen without clicking (e.g. after scrolling), press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> or use <b>Capture this screen</b> in the recorder.</li>
+  <li>Click the recorder icon, then <b>Stop and build demo</b>. Syntrove Demos opens. Choose <b>New demo</b> or <b>Add to an existing demo</b>.</li>
+  <li>Edit the hotspot text, add intro pop-ups, a lead form or paths, then share.</li>
+</ol>
+
+<div class="note"><b>Privacy:</b> the recorder only captures the tab you started it on, only while recording, and screenshots stay in your browser until you open them in Syntrove Demos. It never records what you type or passwords. Screenshots can still show anything visible on screen, so use test data, or add a password to demos that show client data.</div>
+</div></body>
+</html>

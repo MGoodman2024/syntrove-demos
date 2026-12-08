@@ -58,16 +58,23 @@ Deno.serve(async (req) => {
   const who = b.recipient ? String(b.recipient) : "Someone";
   const title = String(b.title ?? "your demo");
   const cta = b.cta_label ? `“${b.cta_label}”` : "the header button";
-  const subject = events.includes("test") ? `Test alert for “${title}”`
+  const lead = b.lead && typeof b.lead === "object" ? b.lead as Record<string, string> : null;
+  const leadWho = lead ? [lead.name, lead.company ? `(${lead.company})` : ""].filter(Boolean).join(" ") || lead.email : "";
+  const subject = events.includes("lead") ? `New lead: ${leadWho || "someone"} in “${title}”`
+    : events.includes("test") ? `Test alert for “${title}”`
     : events.includes("cta") ? `${who} clicked ${cta} in “${title}”`
     : events.includes("finish") ? `${who} finished “${title}”`
     : `${who} opened “${title}”`;
 
   const what = events.map((e) => ({
     open: b.unlocked === false ? "opened the link (at the password screen)" : "opened the demo",
-    finish: "finished the tour", cta: `clicked ${cta}`, test: "This is a test. Real alerts look like this.",
+    finish: "finished the tour", cta: `clicked ${cta}`, lead: "filled in the lead form", test: "This is a test. Real alerts look like this.",
   }[e] ?? e)).join(", ");
   const rows: [string, string][] = [];
+  if (lead) {
+    for (const [k, l] of [["name", "Name"], ["email", "Email"], ["company", "Company"], ["title", "Job title"], ["phone", "Phone"]])
+      if (lead[k]) rows.push([l, String(lead[k])]);
+  }
   if (!events.includes("test")) {
     if (b.total_steps) rows.push(["Progress", `Step ${b.max_step} of ${b.total_steps}`]);
     if (b.seconds) rows.push(["Time in demo", fmt(Number(b.seconds))]);
@@ -78,7 +85,7 @@ Deno.serve(async (req) => {
   const insights = `${APP_URL}/?insights=${encodeURIComponent(String(b.demo_id ?? ""))}`;
   const html = `<div style="font-family:Inter,Arial,sans-serif;color:#1d1b4b;max-width:520px">
   <h2 style="font-size:20px;margin:0 0 8px">${esc(subject)}</h2>
-  <p style="margin:0 0 16px;color:#4b4970">${events.includes("test") ? esc(what) : `${esc(who)} ${esc(what)}.`}</p>
+  <p style="margin:0 0 16px;color:#4b4970">${events.includes("test") ? esc(what) : `${esc(lead ? (lead.name || lead.email || who) : who)} ${esc(what)}.`}</p>
   ${rows.length ? `<table style="border-collapse:collapse;font-size:14px;margin-bottom:20px">${rows.map(([k, v]) =>
     `<tr><td style="padding:4px 16px 4px 0;color:#62607e">${esc(k)}</td><td style="padding:4px 0">${esc(v)}</td></tr>`).join("")}</table>` : ""}
   <a href="${esc(insights)}" style="display:inline-block;background:#f3d63a;color:#1d1b4b;text-decoration:none;font-weight:600;padding:10px 18px;border-radius:6px">Open Insights</a>

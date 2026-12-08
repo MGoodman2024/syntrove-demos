@@ -20,7 +20,7 @@ const json = (b: unknown, status = 200) =>
 
 const ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
 const rid = (n = 16) => [...crypto.getRandomValues(new Uint8Array(n))].map((x) => ALPHA[x % ALPHA.length]).join("");
-const EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/svg+xml": "svg" };
+const EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/svg+xml": "svg", "video/webm": "webm", "video/mp4": "mp4" };
 
 // Accepts https://<team>.storylane.io/share/<id>, .../demo/<id>, or app.storylane.io/share/<id>
 function parseLink(raw: string): { host: string; id: string } | null {
@@ -48,6 +48,8 @@ function sniffType(b: Uint8Array): string | null {
   if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
   if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return "image/gif";
   if (b.length > 12 && String.fromCharCode(b[0], b[1], b[2], b[3], b[8], b[9], b[10], b[11]) === "RIFFWEBP") return "image/webp";
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return "video/webm";
+  if (b.length > 12 && String.fromCharCode(b[4], b[5], b[6], b[7]) === "ftyp") return "video/mp4";
   const head = new TextDecoder().decode(b.subarray(0, 256)).trimStart().toLowerCase();
   if (head.startsWith("<svg") || (head.startsWith("<?xml") && head.includes("<svg"))) return "image/svg+xml";
   return null;
@@ -111,10 +113,11 @@ Deno.serve(async (req) => {
       await Promise.all(images.slice(i, i + 4).map(async (img: { key: string; url: string }) => {
         const r = await fetch(img.url, { headers: { "User-Agent": UA } });
         if (!r.ok) throw new Error(`Couldn't download a screenshot (${r.status}).`);
+        if (+(r.headers.get("content-length") || 0) > 50 * 1024 * 1024) throw new Error("A video clip in this demo is over 50 MB, too large to copy.");
         const bytes = new Uint8Array(await r.arrayBuffer());
         // Storylane sometimes labels screenshots with the wrong type (e.g. multipart/form-data), so read it from the bytes.
         const type = sniffType(bytes) ?? (r.headers.get("content-type") || "").split(";")[0].trim();
-        if (!EXT[type]) throw new Error("A screenshot in this demo isn't an image file we can use.");
+        if (!EXT[type]) throw new Error("A screenshot in this demo isn't an image or video file we can use.");
         const path = `${demoId}/${rid(12)}.${EXT[type]}`;
         const url = await upload(path, bytes, type);
         uploaded.push(path);

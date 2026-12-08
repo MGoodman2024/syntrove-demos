@@ -116,6 +116,24 @@ Alerts are sent by a small Supabase Edge Function through [Resend](https://resen
 - **What isn't collected:** no cookies, IP addresses or personal data. The only name stored is the one you add to the link.
 - **Already set up before this update?** Run `supabase/schema.sql` again. It's safe to re-run and adds the `demo_views` table and the tracking functions.
 
+## Recording demos (Chrome extension)
+Download the recorder from **demo.syntrove.com/recorder.html**. It has install steps; it needs desktop Chrome, Edge or Brave.
+
+To use it:
+1. Click **Record new demo** and click through the product.
+2. Each click saves the screen as it was before the click, with a hotspot on the spot you clicked.
+3. Press **Alt+Shift+S** to capture a screen without clicking.
+4. Click **Stop and build demo**, then choose a new demo or add the screens to an existing one.
+
+The source is in `extension/`. Rebuild the download with `zip -r syntrove-demo-recorder.zip extension`.
+
+## Video steps, lead forms and personalised text
+- **Video steps:** add an MP4 or WebM clip (up to 50 MB) as a step. You can set start and stop times.
+- **Lead form:** on any step, choose **Ask viewers for their details**. You can pick the fields; email is always asked.
+  - Leads appear in **Insights** (with **Copy as CSV**) and trigger a "New lead" email.
+  - The form is skipped when the link already carries the details, for example `…/d/<id>?name=Jane%20Doe&email=jane@acme.com&company=Acme`.
+- **Personalised text:** write `{first_name}`, `{name}` or `{company}` in any tooltip or pop-up. The values come from the link (`?first_name=`, `?company=`, or `?r=Jane, Acme`) or from the lead form.
+
 ## Moving demos over from Storylane
 1. In the demo library, click **Import from Storylane**.
 2. Paste the Storylane share links, one per line. Each demo is copied over with:

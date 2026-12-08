@@ -96,6 +96,10 @@ label{display:block;font-size:13px;color:var(--mute);margin:12px 0 4px;font-weig
 .stage{position:relative;width:100%;border-radius:10px;overflow:hidden;border:1px solid var(--line);touch-action:none;user-select:none;background:var(--panel)}
 .stage.draw{cursor:crosshair}
 .stage>img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.vstage{position:relative;width:100%;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:#000}.vstage video{display:block;width:100%;height:100%}
+.st video{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:6px;display:block;background:#000}
+.dc .th video{width:100%;height:100%;object-fit:cover}
+.badge{display:inline-block;font-size:11px;font-weight:600;padding:1px 6px;border-radius:5px;background:var(--mist);margin-left:4px}
 .h{position:absolute;border:2px solid var(--hl);border-radius:8px;background:rgba(243,214,58,.16);cursor:move}
 .h.sel{box-shadow:0 0 0 3px rgba(43,37,128,.55)}
 .h.dot{background:none;border-style:dashed}
@@ -137,6 +141,7 @@ label{display:block;font-size:13px;color:var(--mute);margin:12px 0 4px;font-weig
 .fr .tr i{display:block;height:100%;background:var(--acc);border-radius:0 4px 4px 0;min-width:2px}
 .fr .tr i.dip{background:#c2410c}
 .fr .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.lead-f input{margin-bottom:8px}.lead-f .terms{font-size:12px;color:#6b6990;margin:4px 0 10px}.lead-f .err{min-height:18px;font-size:13px}
 .daily{display:flex;align-items:flex-end;gap:2px;height:120px;border-bottom:1px solid var(--line);margin-top:8px}
 .daily i{flex:1;background:var(--acc);border-radius:3px 3px 0 0;min-height:1px}
 .daily i:hover{opacity:.75}
@@ -166,7 +171,8 @@ table.t td.n,table.t th.n{text-align:right;font-variant-numeric:tabular-nums}
 .chrome i{width:9px;height:9px;border-radius:50%;background:#ff5f57}.chrome i:nth-child(2){background:#febc2e}.chrome i:nth-child(3){background:#28c840}
 .chrome button{margin-left:auto;border:0;background:#f1f1f4;border-radius:5px;width:20px;height:18px;cursor:pointer;font-size:11px;color:#555}
 .pstage{position:relative;overflow:hidden;background:#fff}
-.pstage>img{position:absolute;inset:0;width:100%;height:100%}
+.pstage>img,.pstage>video{position:absolute;inset:0;width:100%;height:100%;background:#000}
+.tip.modal .lead-f label{color:#4b4970}.tip.modal .lead-f input{width:100%;font:15px Inter,sans-serif;padding:9px 11px;border:1px solid #d6d5e0;border-radius:8px;color:#1d1b4b;background:#fff}
 .dim{position:absolute;inset:0;background:rgba(20,18,45,.5)}
 .spot{position:absolute;border-radius:8px;cursor:pointer;transition:all .35s ease}
 .spot.box{box-shadow:0 0 0 9999px rgba(20,18,45,.5);outline:3px solid var(--va);outline-offset:2px}
@@ -213,7 +219,7 @@ table.t td.n,table.t th.n{text-align:right;font-variant-numeric:tabular-nums}
 <div id="tip" class="tip" hidden></div>
 <div id="modal" class="modalbg" hidden></div>
 <div id="toast" class="toast"></div>
-<input type="file" id="fi" accept="image/*" multiple hidden>
+<input type="file" id="fi" accept="image/*,video/mp4,video/webm,video/quicktime" multiple hidden>
 <input type="file" id="fr" accept="image/*" hidden>
 <input type="file" id="fl" accept="image/*" hidden>
 
@@ -240,8 +246,8 @@ const decStr=async(k,s)=>new TextDecoder().decode(await dec(k,unb64(s)));
 
 /* ---------------- storage: Supabase, or this browser in preview ---------------- */
 let ldb=null;const mem={rows:new Map(),blobs:new Map()};
-const openLocal=()=>new Promise(r=>{try{const q=indexedDB.open('syntrove-demos',2);q.onupgradeneeded=()=>{const d=q.result,has=n=>d.objectStoreNames.contains(n);if(!has('rows'))d.createObjectStore('rows',{keyPath:'id'});if(!has('blobs'))d.createObjectStore('blobs');if(!has('views'))d.createObjectStore('views',{keyPath:'id'})};q.onsuccess=()=>{ldb=q.result;r()};q.onerror=()=>r()}catch(e){r()}});
-mem.views=new Map();
+const openLocal=()=>new Promise(r=>{try{const q=indexedDB.open('syntrove-demos',3);q.onupgradeneeded=()=>{const d=q.result,has=n=>d.objectStoreNames.contains(n);if(!has('rows'))d.createObjectStore('rows',{keyPath:'id'});if(!has('blobs'))d.createObjectStore('blobs');if(!has('views'))d.createObjectStore('views',{keyPath:'id'});if(!has('leads'))d.createObjectStore('leads',{keyPath:'id'})};q.onsuccess=()=>{ldb=q.result;r()};q.onerror=()=>r()}catch(e){r()}});
+mem.views=new Map();mem.leads=new Map();
 const idb=(st,mode,op)=>new Promise((res,rej)=>{try{const t=ldb.transaction(st,mode),q=op(t.objectStore(st));t.oncomplete=()=>res(q&&q.result);t.onerror=()=>rej(t.error)}catch(e){rej(e)}});
 const L={
   list:()=>ldb?idb('rows','readonly',s=>s.getAll()):[...mem.rows.values()],
@@ -254,7 +260,10 @@ const L={
   vget:k=>ldb?idb('views','readonly',s=>s.get(k)):mem.views.get(k),
   vput:v=>ldb?idb('views','readwrite',s=>s.put(v)):mem.views.set(v.id,v),
   vall:()=>ldb?idb('views','readonly',s=>s.getAll()):[...mem.views.values()],
-  vdel:k=>ldb?idb('views','readwrite',s=>s.delete(k)):mem.views.delete(k)
+  vdel:k=>ldb?idb('views','readwrite',s=>s.delete(k)):mem.views.delete(k),
+  lput:v=>ldb?idb('leads','readwrite',s=>s.put(v)):mem.leads.set(v.id,v),
+  lall:()=>ldb?idb('leads','readonly',s=>s.getAll()):[...mem.leads.values()],
+  ldel:k=>ldb?idb('leads','readwrite',s=>s.delete(k)):mem.leads.delete(k)
 };
 const tParams=e=>({p_id:e.id,p_demo:e.demo,p_step:e.step,p_total:e.total,p_unlocked:e.unlocked,p_completed:e.completed,p_cta:e.cta,p_path:e.path||null,p_recipient:e.recipient||null,p_device:e.device,p_referrer:e.referrer||null});
 async function localTrack(e){
@@ -287,6 +296,15 @@ const S={
     const since=days?new Date(Date.now()-days*864e5).toISOString():'';
     if(CLOUD){let q=sb.from('demo_views').select('*').eq('demo_id',id).order('started_at',{ascending:false}).limit(5000);if(since)q=q.gte('started_at',since);return chk(await q)}
     return (await L.vall()).filter(v=>v.demo_id===id&&(!since||v.started_at>=since)).sort((a,b)=>b.started_at.localeCompare(a.started_at));
+  },
+  async lead(demo,view,data,source){
+    if(CLOUD){const {data:ok,error}=await sb.rpc('submit_lead',{p_demo:demo,p_view:view||null,p_data:data,p_source:source});if(error)throw error;return ok}
+    await L.lput({id:uuid(),demo_id:demo,view_id:view||null,data,source,created_at:new Date().toISOString()});return true;
+  },
+  async leads(id,days){
+    const since=days?new Date(Date.now()-days*864e5).toISOString():'';
+    if(CLOUD){let q=sb.from('demo_leads').select('*').eq('demo_id',id).order('created_at',{ascending:false}).limit(2000);if(since)q=q.gte('created_at',since);return chk(await q)}
+    return (await L.lall()).filter(v=>v.demo_id===id&&(!since||v.created_at>=since)).sort((a,b)=>b.created_at.localeCompare(a.created_at));
   },
   async clearViews(id){if(CLOUD)chk(await sb.from('demo_views').delete().eq('demo_id',id));else for(const v of await L.vall())if(v.demo_id===id)await L.vdel(v.id)}
 };
@@ -338,7 +356,7 @@ function mock(v){
   return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900">${s}</svg>`);
 }
 const newH=(x,y,w,h,title,text,kind='box',more={})=>({id:rid(8),x,y,w,h,title,text,kind,pos:'auto',target:'',btn:kind!=='dot',...more});
-const defAlerts=on=>({open:on,finish:on,cta:on,namedOnly:true,to:me?.email||''});
+const defAlerts=on=>({open:on,finish:on,cta:on,lead:true,namedOnly:true,to:me?.email||''});
 const newDemo=()=>({id:rid(16),name:'Untitled demo',mode:'guided',label:'',cta:'',ctaUrl:'',accent:'#f3d63a',logo:null,steps:[],alerts:defAlerts(true),_key:null,_salt:null,_trash:[]});
 function sample(){
   const d=newDemo();Object.assign(d,{name:'Syntrove MDM: sample tour',label:'Sample tour',cta:'Solutions Start Now!',ctaUrl:'https://syntrove.com'});
@@ -364,15 +382,29 @@ function sample(){
 const fileToImg=f=>new Promise(r=>{const fr=new FileReader();fr.onload=()=>{const im=new Image();im.onload=()=>{const k=Math.min(1,2200/im.width),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);const png=f.type==='image/png'&&c.width*c.height<2.5e6;r({img:c.toDataURL(png?'image/png':'image/jpeg',.9),w:c.width,h:c.height})};im.onerror=()=>r(null);im.src=fr.result};fr.onerror=()=>r(null);fr.readAsDataURL(f)});
 function dataUrlBytes(u){const i=u.indexOf(','),h=u.slice(5,i),d=u.slice(i+1),type=h.split(';')[0];return {type,bytes:h.includes(';base64')?unb64(d):new TextEncoder().encode(decodeURIComponent(d))}}
 async function itemBytes(it){if(it._bytes)return {bytes:it._bytes,type:it._type};if(it.img&&it.img.startsWith('data:'))return dataUrlBytes(it.img);const b=await S.blob(it.asset.url);return {bytes:new Uint8Array(await b.arrayBuffer()),type:it.asset.type||b.type}}
-const extOf=t=>({'image/png':'png','image/jpeg':'jpg','image/svg+xml':'svg','image/webp':'webp','image/gif':'gif'})[t]||'img';
+const extOf=t=>({'image/png':'png','image/jpeg':'jpg','image/svg+xml':'svg','image/webp':'webp','image/gif':'gif','video/mp4':'mp4','video/webm':'webm','video/quicktime':'mov'})[t]||'bin';
+const isVid=s=>s&&s.media==='video';
+const thumb=s=>isVid(s)?`<video src="${esc(s.img)}" muted playsinline preload="metadata"></video>`:`<img src="${esc(s.img)}" alt="">`;
+const videoInfo=f=>new Promise(r=>{const u=URL.createObjectURL(f),v=document.createElement('video');v.preload='metadata';v.muted=true;v.onloadedmetadata=()=>r({url:u,w:v.videoWidth||1280,h:v.videoHeight||720});v.onerror=()=>r(null);v.src=u});
+const FIELDS={name:'Name',email:'Work email',company:'Company',title:'Job title',phone:'Phone'};
+const OPTIONAL=new Set(['title','phone']);
+const newForm=()=>({fields:['name','email','company'],cta:'Submit',allowSkip:false,skipKnown:true,terms:''});
 async function addImages(files){
-  files=[...files].filter(f=>f.type.startsWith('image/'));if(!files.length||!cur)return;
-  for(const f of files){const d=await fileToImg(f);if(!d)continue;const at=cur.steps.length?si+1:0;cur.steps.splice(at,0,{id:rid(8),title:f.name.replace(/\.[^.]+$/,'').replace(/[-_]+/g,' ').slice(0,60)||'New step',caption:'',notes:'',options:[],hl:[],asset:null,...d});si=at}
+  files=[...files].filter(f=>f.type.startsWith('image/')||f.type.startsWith('video/'));if(!files.length||!cur)return;
+  for(const f of files){
+    const base={id:rid(8),title:f.name.replace(/\.[^.]+$/,'').replace(/[-_]+/g,' ').slice(0,60)||'New step',caption:'',notes:'',options:[],hl:[],asset:null};
+    let st;
+    if(f.type.startsWith('video/')){
+      if(f.size>50*1024*1024){toast(`${f.name} is over 50 MB. Trim or compress it first.`);continue}
+      const v=await videoInfo(f);if(!v){toast(`Couldn't read ${f.name}. Try an MP4 file.`);continue}
+      st={...base,media:'video',img:v.url,w:v.w,h:v.h,_bytes:new Uint8Array(await f.arrayBuffer()),_type:f.type||'video/mp4',clip:{}};
+    }else{const d=await fileToImg(f);if(!d)continue;st={...base,...d}}
+    const at=cur.steps.length?si+1:0;cur.steps.splice(at,0,st);si=at}
   selH=null;tool='draw';save();renderEd();toast(files.length>1?`${files.length} steps added`:'Step added. Drag on the screen to add a highlight.');
 }
 
 /* ---------------- loading & saving a demo ---------------- */
-function serialize(d){return {name:d.name,mode:d.mode,cta:d.cta,ctaUrl:d.ctaUrl,accent:d.accent,logo:d.logo?{asset:d.logo.asset}:null,steps:d.steps.map(s=>({id:s.id,title:s.title,caption:s.caption,options:s.options||[],hl:s.hl,w:s.w,h:s.h,asset:s.asset}))}}
+function serialize(d){return {name:d.name,mode:d.mode,cta:d.cta,ctaUrl:d.ctaUrl,accent:d.accent,logo:d.logo?{asset:d.logo.asset}:null,steps:d.steps.map(s=>({id:s.id,title:s.title,caption:s.caption,options:s.options||[],hl:s.hl,w:s.w,h:s.h,asset:s.asset,media:s.media||'image',clip:s.clip||null,form:s.form||null}))}}
 async function hydrate(row,key,content){
   content=content||JSON.parse(row.is_protected?await decStr(key,row.content):row.content);
   let notes={};if(row.notes){try{notes=JSON.parse(row.is_protected?await decStr(key,row.notes):row.notes)}catch(e){}}
@@ -387,7 +419,7 @@ async function hydrate(row,key,content){
   d.steps.forEach(s=>{s.notes=notes[s.id]||'';s.options=s.options||[]});return d;
 }
 const alertTo=a=>String(a.to||'').split(/[\s,;]+/).map(x=>x.trim().toLowerCase()).filter(x=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)).slice(0,10);
-function alertsPayload(d){const a=d.alerts||{},to=alertTo(a);if(!to.length||!(a.open||a.finish||a.cta))return null;return {open:!!a.open,finish:!!a.finish,cta:!!a.cta,namedOnly:!!a.namedOnly,to,title:d._key?(d.label||'Protected demo'):d.name,ctaLabel:d.cta||''}}
+function alertsPayload(d){const a=d.alerts||{},to=alertTo(a);if(!to.length||!(a.open||a.finish||a.cta||a.lead))return null;return {open:!!a.open,finish:!!a.finish,cta:!!a.cta,lead:a.lead!==false,namedOnly:!!a.namedOnly,to,title:d._key?(d.label||'Protected demo'):d.name,ctaLabel:d.cta||''}}
 let svT,saving=Promise.resolve(),dirty=false;
 function setStat(t){const e=$('#stat');if(e)e.textContent=t}
 function save(){dirty=true;setStat('Unsaved changes');clearTimeout(svT);svT=setTimeout(flush,1200)}
@@ -437,13 +469,13 @@ function renderTop(){
 }
 
 /* ---------------- library ---------------- */
-function parseRow(r){if(r.is_protected)return {name:r.label||'Protected demo',steps:null,thumb:''};try{const c=JSON.parse(r.content);return {name:c.name,mode:c.mode,steps:c.steps.length,thumb:c.steps[0]?.asset?.url||''}}catch(e){return {name:r.label||'Untitled',steps:0,thumb:''}}}
+function parseRow(r){if(r.is_protected)return {name:r.label||'Protected demo',steps:null,thumb:''};try{const c=JSON.parse(r.content);const f=c.steps.find(x=>x.media!=='video')||c.steps[0];return {name:c.name,mode:c.mode,steps:c.steps.length,thumb:f?.asset?.url||'',vid:f?.media==='video'}}catch(e){return {name:r.label||'Untitled',steps:0,thumb:''}}}
 async function showLib(){
   setView('lib');cur=null;renderTop();$('#lib').innerHTML=`<p class="hint">Loading demos…</p>`;
   let stats={};try{rows=await S.list();stats=await S.stats().catch(()=>({}))}catch(e){$('#lib').innerHTML=`<div class="empty"><h2>Could not load demos</h2><p>${esc(e.message||e)}</p></div>`;return}
   const L=$('#lib');
-  L.innerHTML=`<div class="hero"><div><h1>Interactive demos</h1><p>Upload screenshots of the product, mark what matters with highlights, then send a link prospects can click through on their own, or present it live.</p></div></div>
-  ${rows.length?`<div class="grid">${rows.map(r=>{const p=parseRow(r);return `<article class="dc"><div class="th" data-act="edit" data-v="${esc(r.id)}">${r.is_protected?'Password protected':p.thumb?`<img data-u="${esc(p.thumb)}" alt="">`:'No screens yet'}</div>
+  L.innerHTML=`<div class="hero"><div><h1>Interactive demos</h1><p>Upload screenshots of the product, mark what matters with highlights, then send a link prospects can click through on their own, or present it live.</p><p class="hint" style="margin-top:8px">Capture screens automatically as you click through the product with the <a href="/recorder.html">Syntrove Demo Recorder for Chrome</a>.</p></div></div>
+  ${rows.length?`<div class="grid">${rows.map(r=>{const p=parseRow(r);return `<article class="dc"><div class="th" data-act="edit" data-v="${esc(r.id)}">${r.is_protected?'Password protected':p.thumb?(p.vid?`<video src="${esc(p.thumb)}" muted playsinline preload="metadata"></video>`:`<img data-u="${esc(p.thumb)}" alt="">`):'No screens yet'}</div>
   <div class="bd"><div><h3>${esc(p.name)}</h3><div class="meta">${p.steps==null?'':p.steps+' steps · '}${(()=>{const st=stats[r.id];return st?`${st.views} view${st.views==1?'':'s'}${st.views?`, ${Math.round(st.completed/st.views*100)}% finished`:''}`:'No views yet'})()}</div></div>
   <div>${r.is_protected?'<span class="tag pw">Password</span>':''}${p.mode==='sales'?'<span class="tag">Sales-led</span>':p.mode?'<span class="tag">Self-guided</span>':''}</div>
   <div class="row"><button class="btn sm pri" data-act="edit" data-v="${esc(r.id)}">Edit</button><button class="btn sm" data-act="insRow" data-v="${esc(r.id)}">Insights</button><button class="btn sm" data-act="shareRow" data-v="${esc(r.id)}">Share</button><button class="btn sm" data-act="delDemo" data-v="${esc(r.id)}">Delete</button></div></div></article>`}).join('')}</div>`
@@ -458,12 +490,15 @@ function showEd(){si=0;selH=null;tool=cur.steps.length?'select':'draw';setView('
 function renderEd(){renderTop();renderSteps();renderCanvas();renderInsp()}
 function renderSteps(){
   const el=$('#ed .steps');if(!el)return;
-  el.innerHTML=cur.steps.map((s,i)=>`<div class="st ${i===si?'sel':''}" data-act="stepSel" data-v="${i}"><img src="${esc(s.img)}" alt=""><div class="t"><b>${i+1}</b><span>${esc(s.title||'Untitled')}</span></div><div class="c">${s.hl.length} highlight${s.hl.length===1?'':'s'}${s.options?.length?' · paths':''}</div>
-  <div class="tools"><button class="btn sm ic" data-act="stepMove" data-v="-1" aria-label="Move up">↑</button><button class="btn sm ic" data-act="stepMove" data-v="1" aria-label="Move down">↓</button><button class="btn sm" data-act="stepDup">Copy</button><button class="btn sm ic" data-act="stepDel" aria-label="Delete step">✕</button></div></div>`).join('')+`<button class="btn" data-act="addStep">+ Add screens</button>`;
+  el.innerHTML=cur.steps.map((s,i)=>`<div class="st ${i===si?'sel':''}" data-act="stepSel" data-v="${i}">${thumb(s)}<div class="t"><b>${i+1}</b><span>${esc(s.title||'Untitled')}</span></div><div class="c">${isVid(s)?'Video':`${s.hl.length} highlight${s.hl.length===1?'':'s'}`}${s.form?' · lead form':''}${s.options?.length?' · paths':''}</div>
+  <div class="tools"><button class="btn sm ic" data-act="stepMove" data-v="-1" aria-label="Move up">↑</button><button class="btn sm ic" data-act="stepMove" data-v="1" aria-label="Move down">↓</button><button class="btn sm" data-act="stepDup">Copy</button><button class="btn sm ic" data-act="stepDel" aria-label="Delete step">✕</button></div></div>`).join('')+`<button class="btn" data-act="addStep">+ Add screens or video</button>`;
 }
 function renderCanvas(){
   const el=$('#ed .cv');if(!el)return;const s=step();
-  if(!s){el.innerHTML=`<div class="drop" id="drop"><div><h2>Add your app screens</h2><p>Drop screenshots here, paste one with Ctrl/Cmd+V, or pick files. Each screenshot becomes a step.</p><button class="btn pri" data-act="addStep">Choose screenshots</button></div></div>`;return}
+  if(!s){el.innerHTML=`<div class="drop" id="drop"><div><h2>Add your app screens</h2><p>Drop screenshots or video clips here, paste a screenshot with Ctrl/Cmd+V, or pick files. Each one becomes a step. The Syntrove Demo Recorder for Chrome can also capture screens for you as you click.</p><button class="btn pri" data-act="addStep">Choose files</button></div></div>`;return}
+  if(isVid(s)){el.innerHTML=`<div class="bar"><span class="hint">Video step. Viewers watch this clip; add intro text or a lead form in the panel on the right.</span><span class="sp"></span></div>
+  <div class="vstage" style="aspect-ratio:${s.w}/${s.h}"><video src="${esc(s.img)}" controls playsinline preload="metadata"></video></div>
+  <div class="two" style="max-width:360px"><div><label for="cS">Start at (seconds)</label><input id="cS" type="text" inputmode="decimal" data-k="c.start" value="${esc(s.clip?.start??'')}" placeholder="0"></div><div><label for="cE">Stop at (seconds)</label><input id="cE" type="text" inputmode="decimal" data-k="c.end" value="${esc(s.clip?.end??'')}" placeholder="End"></div></div>`;return}
   el.innerHTML=`<div class="bar"><div class="seg"><button data-act="tool" data-v="select" class="${tool==='select'?'on':''}">Select</button><button data-act="tool" data-v="draw" class="${tool==='draw'?'on':''}">+ Highlight</button></div>
   <span class="hint">${tool==='draw'?'Click for a pulsing dot, or drag a box to spotlight an area.':'Click a highlight to edit it. Drag to move, corner to resize.'}</span><span class="sp"></span><button class="btn sm" data-act="replaceImg">Replace screenshot</button></div>
   <div class="stage ${tool==='draw'?'draw':''}" id="stage" style="aspect-ratio:${s.w}/${s.h}"><img src="${esc(s.img)}" alt="">${s.hl.map((h,i)=>`<div class="h ${esc(h.kind)} ${h.id===selH?'sel':''}" data-id="${esc(h.id)}" style="left:${h.x}%;top:${h.y}%;width:${h.w}%;height:${h.h}%"><span class="n">${i+1}</span><i class="rs"></i></div>`).join('')}</div>`;
@@ -481,11 +516,20 @@ function renderInsp(){
   :`<div class="sec"><h3>Highlights</h3>${s.hl.length?`<div class="hlist">${s.hl.map((x,i)=>`<button data-act="hlSel" data-v="${esc(x.id)}"><b>${i+1}</b>${esc(x.title||x.text||'Untitled')}</button>`).join('')}</div>`:`<p class="hint">None yet. Choose + Highlight, then click or drag on the screen.</p>`}</div>`)
   +`<div class="sec"><h3>Step ${si+1}</h3>
     <label for="sT">Step title</label><input id="sT" type="text" data-k="s.title" value="${esc(s.title)}">
-    <label for="sC">Intro pop-up (shown before the highlights)</label><textarea id="sC" data-k="s.caption" placeholder="Optional. Good for a welcome message on step 1.">${esc(s.caption)}</textarea>
+    <label for="sC">${s.form?'Text above the lead form':'Intro pop-up (shown before the highlights)'}</label><textarea id="sC" data-k="s.caption" placeholder="Optional. Good for a welcome message on step 1.">${esc(s.caption)}</textarea>
+    <p class="hint" style="margin:4px 0 0">Personalise with {first_name}, {name} or {company}. They fill in from personalised links and the lead form, and disappear when unknown.</p>
     <label for="sN">Presenter notes (only your team sees these)</label><textarea id="sN" data-k="s.notes">${esc(s.notes)}</textarea>
     <label>Choose-your-path buttons</label><p class="hint" style="margin:0">Shown at the end of this step so viewers pick where to go.</p>
     ${(s.options||[]).map((o,i)=>`<div class="opt"><input type="text" aria-label="Button label" data-k="o.${i}.label" value="${esc(o.label)}"><select aria-label="Go to" data-k="o.${i}.target">${stepOpts(o.target)}</select><button class="btn sm ic" data-act="optDel" data-v="${i}" aria-label="Remove">✕</button></div>`).join('')}
-    <button class="btn sm" style="margin-top:8px" data-act="optAdd">+ Add path</button></div>`:'')+demoSec();
+    <button class="btn sm" style="margin-top:8px" data-act="optAdd">+ Add path</button></div>
+  <div class="sec"><h3>Lead form</h3>
+    <label class="chk"><input type="checkbox" data-k="s.formOn" ${s.form?'checked':''}> Ask viewers for their details on this step</label>
+    ${s.form?`<label>Fields</label>${Object.entries(FIELDS).map(([k,l])=>`<label class="chk" style="margin-top:6px"><input type="checkbox" data-k="ff.${k}" ${s.form.fields.includes(k)?'checked':''}> ${l}${k==='email'?' (always asked)':OPTIONAL.has(k)?' (optional for viewers)':''}</label>`).join('')}
+    <label for="fC">Button label</label><input id="fC" type="text" data-k="f.cta" value="${esc(s.form.cta)}">
+    <label for="fT">Small print (optional)</label><input id="fT" type="text" data-k="f.terms" value="${esc(s.form.terms||'')}" placeholder="e.g. By submitting you agree to our privacy policy">
+    <label class="chk"><input type="checkbox" data-k="f.allowSkip" ${s.form.allowSkip?'checked':''}> Let viewers skip it</label>
+    <label class="chk"><input type="checkbox" data-k="f.skipKnown" ${s.form.skipKnown?'checked':''}> Skip it when the link already has their details</label>
+    <p class="hint" style="margin:8px 0 0">The step title and text appear above the form. Each lead shows in Insights and sends an email alert.</p>`:`<p class="hint" style="margin:4px 0 0">Shows a form over this step's screen. Viewers can't continue until they fill it in, unless you let them skip.</p>`}</div>`:'')+demoSec();
 }
 function demoSec(){
   return `<div class="sec"><h3>Branding</h3>
@@ -497,7 +541,8 @@ function demoSec(){
   <label class="chk"><input type="checkbox" data-k="a.open" ${cur.alerts.open?'checked':''}> Someone opens the demo</label>
   <label class="chk"><input type="checkbox" data-k="a.finish" ${cur.alerts.finish?'checked':''}> Someone finishes it</label>
   <label class="chk"><input type="checkbox" data-k="a.cta" ${cur.alerts.cta?'checked':''}> Someone clicks the header button</label>
-  <label class="chk"><input type="checkbox" data-k="a.namedOnly" ${cur.alerts.namedOnly?'checked':''}> Only for personalised links</label>
+  <label class="chk"><input type="checkbox" data-k="a.lead" ${cur.alerts.lead!==false?'checked':''}> Someone fills in a lead form (always, named or not)</label>
+  <label class="chk"><input type="checkbox" data-k="a.namedOnly" ${cur.alerts.namedOnly?'checked':''}> Open, finish and click alerts only for personalised links</label>
   <label for="aTo">Send to</label><input id="aTo" type="text" data-k="a.to" value="${esc(cur.alerts.to)}" placeholder="you@${esc(CFG.teamEmailDomain||'company.com')}, teammate@…">
   <p class="hint" style="margin:6px 0 8px">Comma-separated, ${esc(CFG.teamEmailDomain?'@'+CFG.teamEmailDomain+' addresses only':'team addresses')}.${cur._key?' Protected demos are named by their internal label in emails.':''}</p>
   <button class="btn sm" data-act="testAlert">Send a test email</button></div>
@@ -537,6 +582,10 @@ document.addEventListener('pointerup',()=>{
 /* field edits */
 document.addEventListener('input',e=>{
   const k=e.target.dataset?.k;if(!k||!cur)return;const v=e.target.type==='checkbox'?e.target.checked:e.target.value,[o,f,i]=k.split('.'),s=step();
+  if(o==='s'&&f==='formOn'&&s){s.form=v?newForm():null;save();renderInsp();renderSteps();return}
+  if(o==='ff'&&s&&s.form){const fs=new Set(s.form.fields);v?fs.add(f):fs.delete(f);fs.add('email');s.form.fields=Object.keys(FIELDS).filter(x=>fs.has(x));if(!v&&f==='email')e.target.checked=true;save();return}
+  if(o==='f'&&s&&s.form){s.form[f]=v;save();return}
+  if(o==='c'&&s){const n=parseFloat(v);(s.clip??={})[f]=isFinite(n)&&n>=0?n:null;save();return}
   if(o==='a')cur.alerts[f]=v;else if(o==='h'&&hl())hl()[f]=v;else if(o==='s'&&s)s[f]=v;else if(o==='d')cur[f]=v;else if(o==='o'&&s)s.options[+f][i]=v;
   save();if(o==='h'&&f==='kind'){hl().btn=v!=='dot';renderCanvas();renderInsp()}if((o==='s'&&f==='title')||(o==='h'&&f!=='kind'))renderSteps();
 });
@@ -544,34 +593,58 @@ document.addEventListener('input',e=>{
 /* ---------------- player (viewer and presenter) ---------------- */
 function lum(hex){const n=parseInt((hex||'#f3d63a').slice(1),16),c=[n>>16&255,n>>8&255,n&255].map(v=>{v/=255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4});return .2126*c[0]+.7152*c[1]+.0722*c[2]}
 function play(d,opts){
-  const beats=[];d.steps.forEach((s,i)=>{if(s.caption?.trim()||!s.hl.length)beats.push({s:i,h:-1});s.hl.forEach((h,j)=>beats.push({s:i,h:j}))});
+  const beats=[];d.steps.forEach((s,i)=>{if(s.form)beats.push({s:i,h:-2});else if(s.caption?.trim()||!s.hl.length)beats.push({s:i,h:-1});if(!isVid(s))s.hl.forEach((h,j)=>beats.push({s:i,h:j}))});
   if(!beats.length){toast('Add a screenshot first');return}
-  P={d,beats,bi:0,ended:false,presenter:!!opts.presenter,canExit:!!opts.canExit,tips:true,T:opts.T||null};
+  P={d,beats,bi:0,ended:false,presenter:!!opts.presenter,canExit:!!opts.canExit,tips:true,T:opts.T||null,person:{...(opts.person||{})},leadDone:false};
   const V=$('#vw'),R=document.documentElement.style;V.hidden=false;R.setProperty('--va',/^#[0-9a-f]{6}$/i.test(d.accent)?d.accent:'#f3d63a');R.setProperty('--vaa',(d.accent||'#f3d63a')+'99');R.setProperty('--vt',lum(d.accent)>.45?'#1d1b4b':'#fff');
   document.title=d.name||'Demo';document.body.style.overflow='hidden';renderPlay();
 }
 function exitPlay(){$('#vw').hidden=true;$('#tip').hidden=true;document.body.style.overflow='';document.title='Syntrove Demos';P=null}
 function goStep(t){const k=P.beats.findIndex(b=>b.s===+t);if(k>-1){P.bi=k;P.ended=false;renderPlay()}}
-function next(){const b=P.beats[P.bi],h=P.d.steps[b.s].hl[b.h];if(h&&h.target!==''&&h.target!=null){goStep(h.target);return}if(P.bi<P.beats.length-1){P.bi++;renderPlay()}else{P.ended=true;renderPlay()}}
+function gated(){const b=P.beats[P.bi],s=P.d.steps[b.s];return !P.ended&&b.h===-2&&!P.leadDone&&!s.form.allowSkip}
+function next(){if(gated()){toast('Fill in the form to continue');return}const b=P.beats[P.bi],h=P.d.steps[b.s].hl[b.h];if(h&&h.target!==''&&h.target!=null){goStep(h.target);return}if(P.bi<P.beats.length-1){P.bi++;renderPlay()}else{P.ended=true;renderPlay()}}
 function back(){if(P.ended)P.ended=false;else if(P.bi>0)P.bi--;renderPlay()}
 function renderPlay(){
   const V=$('#vw'),{d,beats,bi,ended}=P,b=beats[bi],s=d.steps[b.s],h=s.hl[b.h],cta=httpsOnly(d.ctaUrl);
   V.innerHTML=`<header class="vh">${d.logo?.img?`<img class="lg" src="${esc(d.logo.img)}" alt="">`:'<span></span>'}<h1>${esc(d.name)}</h1>
   <div class="r">${P.presenter?`<button class="vbtn" data-act="tips">Tooltips ${P.tips?'on':'off'}</button>`:''}${P.canExit?`<button class="vbtn" data-act="exit">${P.presenter?'Exit preview':'Back to demos'}</button>`:''}${d.cta&&cta?`<a class="vcta" href="${esc(cta)}" target="_blank" rel="noopener"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>${esc(d.cta)}</a>`:''}</div></header>
   <div class="vbody"><div class="vmain" id="vmain"><div class="frame" id="frame"><div class="chrome"><i></i><i></i><i></i><button data-act="fs" aria-label="Full screen">⤢</button></div>
-  <div class="pstage" id="pstage"><img src="${esc(s.img)}" alt="${esc(s.title)}">${ended||!h?'<div class="dim"></div>':`<div class="spot ${esc(h.kind)}" data-act="spot" style="left:${h.x}%;top:${h.y}%;width:${h.w}%;height:${h.h}%"></div>`}
+  <div class="pstage" id="pstage">${isVid(s)?`<video id="pvid" src="${esc(s.img)}" playsinline controls autoplay></video>`:`<img src="${esc(s.img)}" alt="${esc(fill(s.title))}">`}${isVid(s)&&b.h===-1?'':ended||!h?'<div class="dim"></div>':`<div class="spot ${esc(h.kind)}" data-act="spot" style="left:${h.x}%;top:${h.y}%;width:${h.w}%;height:${h.h}%"></div>`}
   <div class="segs">${d.steps.map((_,i)=>`<i class="${ended||i<=b.s?'on':''}"></i>`).join('')}</div></div></div></div>
   ${P.presenter&&d.mode==='sales'?`<aside class="pside"><h3>Steps</h3><ol>${d.steps.map((x,i)=>`<li><button class="${i===b.s?'on':''}" data-act="jump" data-v="${i}">${i+1}. ${esc(x.title||'Untitled')}</button></li>`).join('')}</ol><h3>Presenter notes</h3><div class="notes">${esc(s.notes||'No notes for this step.')}</div></aside>`:''}</div>
-  <div class="vfoot"><span>${ended?beats.length:bi+1}/${beats.length}</span><button data-act="back" aria-label="Previous step" ${bi===0&&!ended?'disabled':''}>←</button><button data-act="next" aria-label="Next step" ${ended?'disabled':''}>→</button></div>`;
+  <div class="vfoot"><span>${ended?beats.length:bi+1}/${beats.length}</span><button data-act="back" aria-label="Previous step" ${bi===0&&!ended?'disabled':''}>←</button><button data-act="next" aria-label="Next step" ${ended||gated()?'disabled':''}>→</button></div>`;
   const tip=$('#tip'),last=!beats[bi+1]||beats[bi+1].s!==b.s,opts=last&&!ended?(s.options||[]).filter(o=>o.label):[];
   const optsHtml=opts.length?`<div class="topts">${opts.map(o=>`<button data-act="choose" data-v="${esc(o.target)}" data-l="${esc(o.label)}">${esc(o.label)}<span>→</span></button>`).join('')}</div>`:'';
   const nextLbl=bi===beats.length-1?'Finish':'Next';
   if(ended){tip.className='tip modal';tip.innerHTML=`<h3>Thanks for watching</h3><p>That's the end of ${esc(d.name)}.</p><div class="row" style="justify-content:flex-start"><button class="tback" data-act="restart">Restart</button>${d.cta&&cta?`<a class="tnext" style="display:inline-flex;align-items:center;text-decoration:none" href="${esc(cta)}" target="_blank" rel="noopener">${esc(d.cta)}</a>`:''}</div>`}
-  else if(!h){tip.className='tip modal';tip.innerHTML=`<h3>${esc(s.title)}</h3><p>${esc(s.caption||'')}</p>${optsHtml}<div class="row">${bi>0?'<button class="tback" data-act="back">Back</button>':''}<button class="tnext" data-act="next">${nextLbl}</button></div>`}
-  else if(h.kind==='dot'){tip.className='tip bubble';tip.innerHTML=`${h.title?`<h3>${esc(h.title)}</h3>`:''}<p>${esc(h.text)}</p>${opts.length?`<div class="row mt">${optsHtml}</div>`:''}${h.btn?`<div class="row mt"><button class="tnext" data-act="next">${nextLbl}</button></div>`:''}`}
-  else{tip.className='tip card';tip.innerHTML=`${h.title?`<h3>${esc(h.title)}</h3>`:''}<p>${esc(h.text)}</p>${optsHtml}<div class="row">${bi>0?'<button class="tback" data-act="back">Back</button>':''}${h.btn||!opts.length?`<button class="tnext" data-act="next">${nextLbl}</button>`:''}</div>`}
-  tip.hidden=!(P.tips||ended);size();
+  else if(b.h===-2){tip.className='tip modal';const f=s.form,pp=P.person;
+    tip.innerHTML=P.leadDone?`<h3>${esc((fn=>`Thanks${fn?', '+fn:''}!`)(fill('{first_name}')))}</h3><p>You're all set.</p>${optsHtml}<div class="row"><button class="tnext" data-act="next">${nextLbl}</button></div>`
+    :`<h3>${esc(fill(s.title))}</h3>${s.caption?.trim()?`<p>${esc(fill(s.caption))}</p>`:''}<form class="lead-f" id="leadF" novalidate>${f.fields.map(k=>`<label for="lf_${k}" style="display:block;font-size:13px;margin:6px 0 3px">${FIELDS[k]}${OPTIONAL.has(k)?' <span style="color:#8a88a5">(optional)</span>':''}</label><input id="lf_${k}" data-lf="${k}" type="${k==='email'?'email':k==='phone'?'tel':'text'}" autocomplete="${({name:'name',email:'email',company:'organization',title:'organization-title',phone:'tel'})[k]}" value="${esc(pp[k]||'')}" maxlength="200">`).join('')}
+      ${f.terms?`<p class="terms">${esc(f.terms)}</p>`:''}<p class="err" id="leadErr"></p><div class="row">${f.allowSkip?'<button type="button" class="tback" data-act="leadSkip">Skip</button>':''}<button type="submit" class="tnext">${esc(f.cta||'Submit')}</button></div></form>`;
+    const lf=$('#leadF');if(lf)lf.onsubmit=ev=>{ev.preventDefault();submitLead()}}
+  else if(!h){tip.className=isVid(s)?'tip card':'tip modal';tip.innerHTML=`<h3>${esc(fill(s.title))}</h3><p>${esc(fill(s.caption||''))}</p>${optsHtml}<div class="row">${bi>0?'<button class="tback" data-act="back">Back</button>':''}<button class="tnext" data-act="next">${nextLbl}</button></div>`}
+  else if(h.kind==='dot'){tip.className='tip bubble';tip.innerHTML=`${h.title?`<h3>${esc(fill(h.title))}</h3>`:''}<p>${esc(fill(h.text))}</p>${opts.length?`<div class="row mt">${optsHtml}</div>`:''}${h.btn?`<div class="row mt"><button class="tnext" data-act="next">${nextLbl}</button></div>`:''}`}
+  else{tip.className='tip card';tip.innerHTML=`${h.title?`<h3>${esc(fill(h.title))}</h3>`:''}<p>${esc(fill(h.text))}</p>${optsHtml}<div class="row">${bi>0?'<button class="tback" data-act="back">Back</button>':''}${h.btn||!opts.length?`<button class="tnext" data-act="next">${nextLbl}</button>`:''}</div>`}
+  tip.hidden=!(P.tips||ended||b.h===-2)||(isVid(s)&&b.h===-1&&!s.caption?.trim()&&!ended);size();
+  const pv=$('#pvid');if(pv){const c=s.clip||{};pv.addEventListener('loadedmetadata',()=>{if(c.start>0)pv.currentTime=c.start},{once:true});if(c.end>0)pv.addEventListener('timeupdate',()=>{if(pv.currentTime>=c.end){pv.pause()}})}
+  if(b.h===-2&&!P.leadDone&&s.form.skipKnown&&knownFor(s.form)){submitLead(true);return}
   if(P.T){P.T.total=d.steps.length;P.T.step=Math.max(P.T.step,b.s+1);if(ended)P.T.completed=true;sendT(ended)}
+}
+/* personalised text: {first_name}, {name}, {company}… from the link or the lead form */
+function fill(t){const p=P?.person||{};const first=p.first_name||String(p.name||'').trim().split(/\s+/)[0]||'';
+  const map={first_name:first,firstname:first,last_name:p.last_name||String(p.name||'').trim().split(/\s+/).slice(1).join(' '),name:p.name||first,company:p.company||'',company_name:p.company||'',email:p.email||'',title:p.title||''};
+  return String(t??'').replace(/\{\{?\s*([a-z_]+)\s*\}\}?/gi,(m,k)=>k.toLowerCase() in map?map[k.toLowerCase()]:m).replace(/[ \t]+([,.!?])/g,'$1').replace(/[ \t]{2,}/g,' ').trim()}
+const knownFor=f=>f.fields.every(k=>OPTIONAL.has(k)||String(P.person[k]||'').trim())&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(P.person.email||'');
+async function submitLead(fromLink){
+  const s=P.d.steps[P.beats[P.bi].s],f=s.form,data={};
+  if(fromLink){f.fields.forEach(k=>{if(P.person[k])data[k]=String(P.person[k]).trim()})}
+  else{for(const el of document.querySelectorAll('#leadF [data-lf]'))data[el.dataset.lf]=el.value.trim();
+    const miss=f.fields.filter(k=>!OPTIONAL.has(k)&&!data[k]);const err=$('#leadErr');
+    if(miss.length){err.textContent=`Please fill in ${miss.map(k=>FIELDS[k].toLowerCase()).join(', ')}.`;return}
+    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(data.email)){err.textContent='Please enter a valid email address.';return}}
+  Object.assign(P.person,data);P.leadDone=true;
+  if(P.T){S.lead(P.T.demo,P.T.id,data,fromLink?'link':'form').catch(()=>{})}else if(!fromLink)toast('Preview: lead not saved');
+  if(fromLink&&P.bi<P.beats.length-1){P.bi++;renderPlay()}else next();
 }
 function size(){
   if(!P)return;const m=$('#vmain'),st=$('#pstage');if(!m||!st)return;const s=P.d.steps[P.beats[P.bi].s];
@@ -580,7 +653,9 @@ function size(){
 }
 function placeTip(){
   const tip=$('#tip');if(tip.hidden||!P)return;const st=$('#pstage').getBoundingClientRect(),t=tip.getBoundingClientRect(),sp=$('#pstage .spot'),g=16,vw=innerWidth,vh=innerHeight;let x,y,p='';
-  if(!sp){x=st.left+st.width/2-t.width/2;y=st.top+st.height/2-t.height/2}
+  const sv=isVid(P.d.steps[P.beats[P.bi].s])&&P.beats[P.bi].h===-1&&!P.ended;
+  if(sv){x=st.left+16;y=st.bottom-t.height-56}
+  else if(!sp){x=st.left+st.width/2-t.width/2;y=st.top+st.height/2-t.height/2}
   else{const r=sp.getBoundingClientRect(),b=P.beats[P.bi],h=P.d.steps[b.s].hl[b.h],dot=h.kind==='dot';
     const fit={bottom:r.bottom+g+t.height<vh,top:r.top-g-t.height>0,right:r.right+g+t.width<vw,left:r.left-g-t.width>0};
     const order=dot?['left','right','bottom','top']:['bottom','top','right','left'];
@@ -592,14 +667,18 @@ function placeTip(){
 addEventListener('resize',()=>{if(P)size()});
 
 /* ---------------- insights ---------------- */
-let insDays=30;
+let insDays=30,insLeads=[];
+const leadCsv=()=>{const cols=['created_at','name','email','company','title','phone','source'],q=v=>`"${String(v??'').replace(/"/g,'""')}"`;
+  return [cols.join(',')].concat(insLeads.map(l=>cols.map(c=>q(c==='created_at'||c==='source'?l[c]:l.data?.[c])).join(','))).join('\n')};
 const fmtT=s=>s<60?`${s}s`:`${Math.floor(s/60)}m ${String(s%60).padStart(2,'0')}s`;
 const pct=x=>Math.round(x*100)+'%';
 async function showIns(days=insDays){
   insDays=days;setView('ins');renderTop();const I=$('#ins');I.innerHTML='<p class="hint">Loading views…</p>';
+  let leads=[];try{leads=await S.leads(cur.id,days)}catch(e){}
+  insLeads=leads;
   let vs;try{vs=await S.views(cur.id,days)}catch(e){I.innerHTML=`<div class="empty"><h2>Could not load views</h2><p>${esc(e.message||e)}</p></div>`;return}
   const range=days?`the last ${days} days`:'all time',steps=cur.steps.length;
-  if(!vs.length){I.innerHTML=`<h1>No views in ${range} yet</h1><p class="sub">Share the demo link and views show up here within seconds. Your own Preview and links opened while signed in to the editor aren't counted.</p><button class="btn pri" data-act="share">Get share link</button>`;return}
+  if(!vs.length&&!leads.length){I.innerHTML=`<h1>No views in ${range} yet</h1><p class="sub">Share the demo link and views show up here within seconds. Your own Preview and links opened while signed in to the editor aren't counted.</p><button class="btn pri" data-act="share">Get share link</button>`;return}
   const n=vs.length,opened=vs.filter(v=>v.unlocked),u=opened.length,locked=n-u;
   const done=opened.filter(v=>v.completed).length,cta=vs.filter(v=>v.cta_clicked).length;
   const times=opened.map(v=>v.seconds||0).sort((a,b)=>a-b),med=times.length?times[Math.floor((times.length-1)/2)]:0;
@@ -609,7 +688,7 @@ async function showIns(days=insDays){
   let dropI=-1,dropV=0;reach.forEach((c,i)=>{if(i&&u){const d=(reach[i-1]-c)/u;if(d>dropV){dropV=d;dropI=i}}});
   const pc={};opened.forEach(v=>(v.paths||[]).forEach(p=>pc[p]=(pc[p]||0)+1));const paths=Object.entries(pc).sort((a,b)=>b[1]-a[1]);
   const rg={};vs.forEach(v=>{const l=v.last_seen||v.started_at,g=rg[v.recipient||'']??={views:0,best:0,done:false,cta:false,last:l};g.views++;g.best=Math.max(g.best,v.unlocked?v.max_step/(v.total_steps||steps||1):0);g.done||=v.completed;g.cta||=v.cta_clicked;if(l>g.last)g.last=l});
-  const nd=days||Math.min(365,Math.max(7,Math.ceil((Date.now()-Date.parse(vs[vs.length-1].started_at))/864e5)+1));
+  const nd=days||Math.min(365,Math.max(7,(vs.length?Math.ceil((Date.now()-Date.parse(vs[vs.length-1].started_at))/864e5)+1:7)));
   const day=d=>{const x=new Date(d);return x.getFullYear()+'-'+(x.getMonth()+1)+'-'+x.getDate()};
   const dc={};vs.forEach(v=>{const k=day(v.started_at);dc[k]=(dc[k]||0)+1});
   const dl=[];for(let i=nd-1;i>=0;i--){const d=new Date(Date.now()-i*864e5);dl.push({d,c:dc[day(d)]||0})}
@@ -624,7 +703,9 @@ async function showIns(days=insDays){
    <div class="kpi"><b>${pct(avgReach)}</b><span>Average progress through the steps</span></div>
    <div class="kpi"><b>${fmtT(med)}</b><span>Median time in the demo</span></div>
    <div class="kpi"><b>${cta}</b><span>Clicked “${esc(cur.cta||'header button')}”</span></div>
+   ${leads.length||cur.steps.some(x=>x.form)?`<div class="kpi"><b>${leads.length}</b><span>Lead${leads.length===1?'':'s'} captured</span></div>`:''}
   </div>
+  ${leads.length?`<section class="box" style="margin-bottom:28px"><h2>Leads</h2><p class="hint">From the lead form in this demo, newest first.</p><div class="scroll"><table class="t"><thead><tr><th>When</th><th>Name</th><th>Email</th><th>Company</th><th>Job title</th><th>Phone</th><th>How</th></tr></thead><tbody>${leads.slice(0,200).map(l=>`<tr><td>${when(l.created_at)}</td><td>${esc(l.data?.name||'')}</td><td>${esc(l.data?.email||'')}</td><td>${esc(l.data?.company||'')}</td><td>${esc(l.data?.title||'')}</td><td>${esc(l.data?.phone||'')}</td><td>${l.source==='link'?'From link':'Form'}</td></tr>`).join('')}</tbody></table></div><button class="btn sm" style="margin-top:12px" data-act="copyLeads">Copy as CSV</button></section>`:''}
   <div class="cols"><section class="box"><h2>How far viewers got</h2><p class="hint">Share of the ${u} viewer${u===1?'':'s'} who opened the demo that reached each step${dropI>0?'; the biggest drop is marked in orange':''}.</p><div class="fun">
    ${cur.steps.map((s,i)=>{const r=u?reach[i]/u:0;return `<div class="fr" title="${reach[i]} of ${u} reached step ${i+1}"><span class="nm">${i+1}. ${esc(s.title||'Untitled')}</span><span class="tr"><i class="${i===dropI?'dip':''}" style="width:${r*100}%"></i></span><span class="v">${pct(r)} · ${reach[i]}</span></div>`}).join('')}
   </div></section>
@@ -718,10 +799,12 @@ const A={
     const {data,error}=await sb.functions.invoke('demo-alerts',{body:{test:true,to,demo_id:cur.id,title:cur._key?(cur.label||'Protected demo'):cur.name}});
     toast(error?'Test failed: '+(error.message||error):data&&data.ok?'Test email sent to '+to.join(', '):'Test failed: '+(data&&(data.error||data.status)||'unknown'))},
   async share(){await flush();if(dirty){toast('Save failed; fix that before sharing');return}shareModal(cur.id,!!cur._key)},
+  async copyLeads(){try{await navigator.clipboard.writeText(leadCsv());toast(`${insLeads.length} leads copied. Paste into Excel or Sheets.`)}catch(e){toast('Copy was blocked by the browser')}},
   async copyLink(){const i=$('#shUrl');try{await navigator.clipboard.writeText(i.value);toast('Link copied')}catch(e){i.select();toast('Press Ctrl/Cmd+C to copy')}},
   present(){play(cur,{presenter:true,canExit:true})},
   exit(){exitPlay();if(view!=='ed'&&view!=='ins')A.lib()},next,back,
-  restart(){P.bi=0;P.ended=false;renderPlay()},jump:goStep,
+  restart(){P.bi=0;P.ended=false;renderPlay()},
+  leadSkip(){P.leadDone=true;next()},jump:goStep,
   choose(v,b){if(P.T)sendT(true,b.dataset.l||'');v===''?(P.bi<P.beats.length-1?(P.bi++,renderPlay()):(P.ended=true,renderPlay())):goStep(v)},
   spot(){next()},tips(){P.tips=!P.tips;renderPlay()},
   fs(){const f=$('#vw');try{document.fullscreenElement?document.exitFullscreen():f.requestFullscreen()}catch(e){}},
@@ -745,6 +828,53 @@ addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='
 
 /* ---------------- routing ---------------- */
 function linkId(){const m=location.pathname.match(/\/d\/([A-Za-z0-9]{8,40})\/?$/)||location.search.match(/[?&]d=([A-Za-z0-9]{8,40})/)||location.hash.match(/^#d-([A-Za-z0-9]{8,40})$/);return m?m[1]:null}
+/* screens captured by the Syntrove Demo Recorder (Chrome extension) arrive here via ?capture=1 */
+let capWait=false;
+function captureHandoff(){
+  if(capWait||new URLSearchParams(location.search).get('capture')!=='1'||!editor)return;
+  capWait=true;let got=false;
+  addEventListener('message',async e=>{
+    if(e.source!==window||!e.data||e.data.type!=='syntrove-capture'||got)return;got=true;
+    history.replaceState(null,'',location.pathname);
+    const frames=(Array.isArray(e.data.frames)?e.data.frames:[]).filter(f=>f&&typeof f.img==='string'&&/^data:image\/(jpeg|png|webp);base64,/.test(f.img)).slice(0,200);
+    if(!frames.length){window.postMessage({type:'syntrove-capture-received'},location.origin);toast('The recorder had no screens to send');return}
+    await fromFrames(frames);
+  });
+  window.postMessage({type:'syntrove-capture-ready'},location.origin);
+  setTimeout(()=>{if(!got)toast('Waiting for the recorder. Make sure the Syntrove Demo Recorder extension is installed.')},4000);
+}
+async function fromFrames(frames){
+  const t0=String(frames[0].title||'').trim(),steps=[];
+  for(const [i,f] of frames.entries()){
+    const z=await new Promise(r=>{const im=new Image();im.onload=()=>r({w:im.naturalWidth,h:im.naturalHeight});im.onerror=()=>r(null);im.src=f.img});if(!z)continue;
+    const label=String(f.label||'').replace(/\s+/g,' ').trim().slice(0,60);
+    const st={id:rid(8),title:label?`Click “${label}”`:(String(f.title||'').trim().slice(0,60)||`Screen ${i+1}`),caption:'',notes:'',options:[],hl:[],asset:null,img:f.img,w:z.w,h:z.h};
+    const x=+f.x,y=+f.y;
+    if(isFinite(x)&&isFinite(y)&&f.x!=null){const dh=Math.round(3*z.w/z.h*10)/10;st.hl.push(newH(Math.round(clamp(x-1.5,0,97)*10)/10,Math.round(clamp(y-dh/2,0,100-dh)*10)/10,3,dh,'',label?`Click “${label}”`:'Click here','dot'))}
+    steps.push(st);
+  }
+  const ack=()=>window.postMessage({type:'syntrove-capture-received'},location.origin);
+  if(!steps.length){ack();toast('None of the recorded screens could be read');return}
+  const opts=rows.map(r=>{const p=parseRow(r);return `<option value="${esc(r.id)}">${esc(p.name)}${r.is_protected?' (password)':''}</option>`}).join('');
+  modal(`<h3>${steps.length} screen${steps.length===1?'':'s'} captured</h3><p>Start a new demo with them, or add them to the end of a demo you already have.</p>
+    <label class="chk"><input type="radio" name="capT" value="new" checked> New demo</label>
+    ${rows.length?`<label class="chk"><input type="radio" name="capT" value="add"> Add to an existing demo</label><select id="capD" style="margin-top:6px" aria-label="Demo to add to">${opts}</select>`:''}
+    <div class="row"><button class="btn pri" id="capGo">Continue</button></div>`);
+  const sel=$('#capD');if(sel)sel.onfocus=()=>{document.querySelector('input[name=capT][value=add]').checked=true};
+  $('#capGo').onclick=()=>{
+    const add=document.querySelector('input[name=capT]:checked')?.value==='add';closeModal();
+    if(!add){const d=newDemo();d.name=('Recorded demo'+(t0?`: ${t0}`:'')).slice(0,120);d.steps=steps;cur=d;showEd();save();ack();toast(`${steps.length} screens added. Edit the text, then share.`);return}
+    openForEdit(sel.value,()=>{const at=cur.steps.length;cur.steps.push(...steps);showEd();si=at;renderEd();save();ack();toast(`${steps.length} screens added to the end of “${cur.name}”`)});
+  };
+}
+function personFromLink(){
+  const q=new URLSearchParams(location.search),g=k=>String(q.get(k)||'').trim().slice(0,200),p={};
+  const r=g('r');if(r){const [a,...b]=r.split(',');p.name=a.trim();if(b.length)p.company=b.join(',').trim()}
+  const first=g('first_name'),last=g('last_name');if(g('name'))p.name=g('name');else if(first)p.name=[first,last].filter(Boolean).join(' ');
+  if(first)p.first_name=first;if(last)p.last_name=last;
+  for(const [k,keys] of Object.entries({email:['email'],company:['company','company_name'],title:['title','job_title'],phone:['phone']}))for(const x of keys)if(g(x)){p[k]=g(x);break}
+  return p;
+}
 async function openViewer(id){
   setView('viewer');$('#msg').hidden=false;$('#msg').innerHTML=`<div class="mcard"><h1>Loading demo…</h1><div class="prog"><i></i></div></div>`;
   try{
@@ -752,7 +882,7 @@ async function openViewer(id){
     if(!row){msg(`<h1>Demo not found</h1><p>This link may be mistyped, or the demo was removed. Ask the person who sent it for a new link.</p>`);return}
     const T=(!CLOUD||!editor)?{id:uuid(),demo:id,step:0,total:0,unlocked:!row.is_protected,completed:false,cta:false,recipient:(new URLSearchParams(location.search).get('r')||'').trim().slice(0,80),device:matchMedia('(max-width:700px)').matches?'mobile':'desktop',referrer:refHost(),t0:Date.now()}:null;
     if(T&&row.is_protected)S.track({...T});
-    const go=d=>{$('#msg').hidden=true;if(T){T.unlocked=true;T.total=d.steps.length}play(d,{presenter:false,canExit:editor,T})};
+    const go=d=>{$('#msg').hidden=true;if(T){T.unlocked=true;T.total=d.steps.length}play(d,{presenter:false,canExit:editor,T,person:personFromLink()})};
     if(row.is_protected)askPassword('This demo is password protected','Enter the password you were given to view it.',async pw=>go(await unlock(row,pw)));
     else go(await hydrate(row));
   }catch(e){msg(`<h1>Could not load this demo</h1><p>${esc(e.message||e)}</p>`)}
@@ -769,7 +899,7 @@ function route(){
   const id=linkId();if(id)return openViewer(id);
   const ins=new URLSearchParams(location.search).get('insights');
   if(ins&&/^[A-Za-z0-9]{8,40}$/.test(ins)&&(!CLOUD||me)&&editor){history.replaceState(null,'',location.pathname);return openForEdit(ins,()=>showIns())}
-  if(!CLOUD||me)return editor?showLib():msg(`<h1>No access</h1><p>Sign in with your @${esc(CFG.teamEmailDomain)} email to manage demos.</p><button class="btn" data-act="signOut">Sign out</button>`);
+  if(!CLOUD||me)return editor?showLib().then(captureHandoff):msg(`<h1>No access</h1><p>Sign in with your @${esc(CFG.teamEmailDomain)} email to manage demos.</p><button class="btn" data-act="signOut">Sign out</button>`);
   signIn();
 }
 function loadScript(src){return new Promise((r,j)=>{const s=document.createElement('script');s.src=src;s.onload=r;s.onerror=()=>j(new Error('Could not load '+src));document.head.appendChild(s)})}

@@ -63,6 +63,34 @@ export function convertStorylane(data, rid) {
       steps.push(cur);
       continue;
     }
+    if (page && page.kind === "video" && /^https:\/\//i.test(page.file_url || "")) {
+      // A recorded clip: becomes a video step (the .webm is copied like a screenshot).
+      const key = `page:${page.id}`;
+      if (!images.some((i) => i.key === key)) images.push({ key, url: page.file_url });
+      const d = page.dimensions || { width: 1280, height: 720 };
+      const clip = w.options?.clip || {};
+      const [head, body] = splitHeading(descHtml);
+      cur = { id: rid(8), title: htmlToText(w.title) || head || shorten(body) || "Video", caption: body || "", options: [], hl: [],
+              w: Math.round(d.width), h: Math.round(d.height), media: "video",
+              clip: { start: +clip.start_time > 0 ? +clip.start_time : null, end: +clip.end_time > 0 ? +clip.end_time : null },
+              _image: key, _page: `video:${w.id}`, _auto: false };
+      steps.push(cur);
+      continue;
+    }
+    if (w.kind === "lead_capture" && page && page.kind === "image" && page.file_url) {
+      // Storylane's lead form: a form step over the same screen.
+      const r = root, [head, body] = splitHeading(descHtml);
+      const s = newStep(page, htmlToText(w.title) || head || "Get in touch");
+      s.caption = body;
+      s.form = {
+        fields: r.show_name_field === false ? ["email"] : ["name", "email"],
+        cta: String(w.cta || "Submit").slice(0, 40),
+        allowSkip: !!r.allowSkip,
+        skipKnown: true,
+        terms: htmlToText(w.options?.termsAndConditions?.value || ""),
+      };
+      continue;
+    }
     if (!page || page.kind !== "image" || !page.file_url) { skip(page?.kind === "video" || /video/.test(w.kind) ? "video steps" : "steps without a screenshot"); continue; }
 
     if (w.kind === "popup" || w.kind === "modal") {

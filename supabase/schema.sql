@@ -200,3 +200,58 @@ insert into private.settings (key, value) values
   ('alerts_url', 'https://YOUR-PROJECT-REF.supabase.co/functions/v1/demo-alerts'),
   ('alerts_secret', encode(extensions.gen_random_bytes(32), 'hex'))
 on conflict (key) do nothing;
+
+-- 7. Lead capture (lead-form steps) -------------------------------------------
+create table if not exists public.demo_leads (
+  id uuid primary key default gen_random_uuid(),
+  demo_id text not null references public.demos(id) on delete cascade,
+  view_id uuid, data jsonb not null, source text not null default 'form',
+  created_at timestamptz not null default now()
+);
+create index if not exists demo_leads_demo_created on public.demo_leads (demo_id, created_at desc);
+alter table public.demo_leads enable row level security;
+grant select, delete on public.demo_leads to authenticated;
+revoke all on public.demo_leads from anon;
+drop policy if exists "team reads leads" on public.demo_leads;
+drop policy if exists "team deletes leads" on public.demo_leads;
+create policy "team reads leads"   on public.demo_leads for select to authenticated using (public.is_team());
+create policy "team deletes leads" on public.demo_leads for delete to authenticated using (public.is_team());
+
+create or replace function public.submit_lead(p_demo text, p_view uuid, p_data jsonb, p_source text default 'form')
+returns boolean language plpgsql security definer set search_path = public as $$
+declare clean jsonb := '{}'; k text;
+begin
+  if not exists (select 1 from demos where id = p_demo) then return false; end if;
+  if p_view is not null and (select count(*) from demo_leads where view_id = p_view) >= 3 then return false; end if;
+  foreach k in array array['name','email','company','title','phone'] loop
+    if coalesce(p_data->>k, '') <> '' then clean := clean || jsonb_build_object(k, left(trim(p_data->>k), 200)); end if;
+  end loop;
+  if clean = '{}'::jsonb then return false; end if;
+  insert into demo_leads (demo_id, view_id, data, source)
+  values (p_demo, p_view, clean, case when p_source = 'link' then 'link' else 'form' end);
+  return true;
+end $$;
+revoke all on function public.submit_lead(text, uuid, jsonb, text) from public;
+grant execute on function public.submit_lead(text, uuid, jsonb, text) to anon, authenticated;
+
+create or replace function public.demo_lead_alert() returns trigger
+language plpgsql security definer set search_path = public, private as $$
+declare a jsonb; lbl text; url text; secret text; v record;
+begin
+  select d.alerts, d.label into a, lbl from demos d where d.id = new.demo_id;
+  if a is null or coalesce(jsonb_array_length(a->'to'), 0) = 0 or coalesce((a->>'lead')::boolean, true) = false then return new; end if;
+  select value into url from private.settings where key = 'alerts_url';
+  select value into secret from private.settings where key = 'alerts_secret';
+  if url is null or secret is null then return new; end if;
+  select recipient, device, referrer, max_step, total_steps into v from demo_views where id = new.view_id;
+  perform net.http_post(url := url,
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-alert-secret', secret),
+    body := jsonb_build_object('events', '["lead"]'::jsonb, 'demo_id', new.demo_id,
+      'title', coalesce(a->>'title', nullif(lbl, ''), 'Demo'), 'to', a->'to', 'lead', new.data,
+      'recipient', coalesce(v.recipient, new.data->>'name'), 'device', v.device, 'referrer', v.referrer,
+      'max_step', v.max_step, 'total_steps', v.total_steps));
+  return new;
+end $$;
+revoke all on function public.demo_lead_alert() from public, anon, authenticated;
+drop trigger if exists demo_lead_alert on public.demo_leads;
+create trigger demo_lead_alert after insert on public.demo_leads for each row execute function public.demo_lead_alert();
