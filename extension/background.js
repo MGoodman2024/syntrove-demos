@@ -16,8 +16,7 @@ async function badge() {
 
 // One screenshot at a time, spaced out, only while the recorded tab is the visible one.
 let queue = Promise.resolve();
-function shoot() {
-  const job = queue.then(async () => {
+async function capture(urgent) {
     const r = await rec();
     if (!r) return null;
     let tab;
@@ -25,20 +24,28 @@ function shoot() {
     if (!tab.active) return null;
     const last = (await get("lastShot", chrome.storage.session)) || 0;
     const wait = MIN_GAP - (Date.now() - last);
-    if (wait > 0) await new Promise((res) => setTimeout(res, wait));
-    try {
-      const img = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 88 });
-      await set("lastShot", Date.now(), chrome.storage.session);
-      return { img, title: tab.title || "", url: tab.url || "" };
-    } catch { return null; }
-  });
+    // A click on an out-of-date view can't wait: try at once, and only back off if Chrome says too soon.
+    if (wait > 0 && !urgent) await new Promise((res) => setTimeout(res, wait));
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const takenAt = Date.now();
+      try {
+        const img = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 88 });
+        await set("lastShot", Date.now(), chrome.storage.session);
+        return { img, title: tab.title || "", url: tab.url || "", takenAt };
+      } catch { await new Promise((res) => setTimeout(res, 250)); }
+    }
+    return null;
+}
+function shoot(urgent = false) {
+  if (urgent) return capture(true); // don't queue behind a routine refresh
+  const job = queue.then(() => capture(false));
   queue = job.catch(() => null);
   return job;
 }
 
 async function refreshLatest() {
   const s = await shoot();
-  if (s) await set("latest", { ...s, at: Date.now() }, chrome.storage.session);
+  if (s) await set("latest", { ...s, at: s.takenAt }, chrome.storage.session);
 }
 
 async function addFrame(f) {
@@ -76,14 +83,17 @@ let lastClick = 0;
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
     const r = await rec();
-    if (msg.type === "click" || msg.type === "settled") {
+    if (msg.type === "click" || msg.type === "settled" || msg.type === "scrolled") {
       if (!r || sender.tab?.id !== r.tabId) return;
       if (msg.type === "settled") return refreshLatest();
+      if (msg.type === "scrolled") return set("staleAt", Date.now(), chrome.storage.session);
       if (Date.now() - lastClick < 300) return;
       lastClick = Date.now();
       // The screen as it was just before the click; fall back to a fresh shot if there isn't one yet.
       let snap = await get("latest", chrome.storage.session);
-      if (!snap || Date.now() - snap.at > 5 * 60 * 1000) snap = await shoot();
+      const staleAt = (await get("staleAt", chrome.storage.session)) || 0;
+      // If the view scrolled after the last snapshot, that snapshot shows the wrong place: shoot now.
+      if (!snap || snap.at < staleAt || Date.now() - snap.at > 5 * 60 * 1000) snap = await shoot(true);
       if (snap) await addFrame({ img: snap.img, x: msg.x, y: msg.y, label: msg.label, title: msg.title || snap.title, url: msg.url });
       setTimeout(refreshLatest, 900);
       return;
