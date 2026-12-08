@@ -1,9 +1,11 @@
 // Supabase Edge Function: emails your team when a demo is opened, finished, or its CTA is clicked.
 // Deploy:  supabase functions deploy demo-alerts --no-verify-jwt
-// Secrets: RESEND_API_KEY, ALERT_SECRET, ALERT_FROM, APP_URL, TEAM_EMAIL_DOMAIN (see README)
+// Secret: RESEND_API_KEY. Optional: ALERT_FROM, APP_URL, TEAM_EMAIL_DOMAIN.
+// Calls from the database are checked against a secret kept in the database (private.settings),
+// through the service-role-only function public.alerts_secret_ok().
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY") ?? "";
-const ALERT_SECRET = Deno.env.get("ALERT_SECRET") ?? "";
+const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const FROM = Deno.env.get("ALERT_FROM") ?? "Syntrove Demos <demos@syntrove.com>";
 const APP_URL = (Deno.env.get("APP_URL") ?? "https://demo.syntrove.com").replace(/\/+$/, "");
 const DOMAIN = (Deno.env.get("TEAM_EMAIL_DOMAIN") ?? "syntrove.com").toLowerCase();
@@ -39,8 +41,14 @@ Deno.serve(async (req) => {
     const user = r.ok ? await r.json() : null;
     if (!String(user?.email ?? "").toLowerCase().endsWith("@" + DOMAIN)) return json({ error: "not allowed" }, 403);
     b.events = ["test"];
-  } else if (!ALERT_SECRET || req.headers.get("x-alert-secret") !== ALERT_SECRET) {
-    return json({ error: "forbidden" }, 403);
+  } else {
+    const given = req.headers.get("x-alert-secret") ?? "";
+    const ok = given.length >= 32 && await fetch(`${SUPABASE_URL}/rest/v1/rpc/alerts_secret_ok`, {
+      method: "POST",
+      headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ p: given }),
+    }).then((r) => r.ok ? r.json() : false).catch(() => false);
+    if (ok !== true) return json({ error: "forbidden" }, 403);
   }
 
   const to = teamOnly(b.to);
@@ -70,7 +78,7 @@ Deno.serve(async (req) => {
   const insights = `${APP_URL}/?insights=${encodeURIComponent(String(b.demo_id ?? ""))}`;
   const html = `<div style="font-family:Inter,Arial,sans-serif;color:#1d1b4b;max-width:520px">
   <h2 style="font-size:20px;margin:0 0 8px">${esc(subject)}</h2>
-  <p style="margin:0 0 16px;color:#4b4970">${esc(who)} ${esc(what)}.</p>
+  <p style="margin:0 0 16px;color:#4b4970">${events.includes("test") ? esc(what) : `${esc(who)} ${esc(what)}.`}</p>
   ${rows.length ? `<table style="border-collapse:collapse;font-size:14px;margin-bottom:20px">${rows.map(([k, v]) =>
     `<tr><td style="padding:4px 16px 4px 0;color:#62607e">${esc(k)}</td><td style="padding:4px 0">${esc(v)}</td></tr>`).join("")}</table>` : ""}
   <a href="${esc(insights)}" style="display:inline-block;background:#f3d63a;color:#1d1b4b;text-decoration:none;font-weight:600;padding:10px 18px;border-radius:6px">Open Insights</a>

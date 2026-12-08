@@ -186,3 +186,17 @@ create trigger demo_view_alerts before insert or update on public.demo_views
 --   ('alerts_url',    'https://YOUR-PROJECT.supabase.co/functions/v1/demo-alerts'),
 --   ('alerts_secret', 'THE-SAME-LONG-RANDOM-STRING-AS-ALERT_SECRET')
 -- on conflict (key) do update set value = excluded.value;
+
+-- 6. Alert secret check (added when alerts were switched on) ----------------
+-- The Edge Function asks the database whether the secret it received is right; only the service role may ask.
+create or replace function public.alerts_secret_ok(p text) returns boolean
+language sql stable security definer set search_path = private as $$
+  select exists (select 1 from private.settings where key = 'alerts_secret' and value = p)
+$$;
+revoke all on function public.alerts_secret_ok(text) from public, anon, authenticated;
+grant execute on function public.alerts_secret_ok(text) to service_role;
+-- Generates the shared secret inside the database; nobody needs to copy it anywhere.
+insert into private.settings (key, value) values
+  ('alerts_url', 'https://YOUR-PROJECT-REF.supabase.co/functions/v1/demo-alerts'),
+  ('alerts_secret', encode(extensions.gen_random_bytes(32), 'hex'))
+on conflict (key) do nothing;
