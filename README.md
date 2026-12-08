@@ -116,6 +116,22 @@ Alerts are sent by a small Supabase Edge Function through [Resend](https://resen
 - **What isn't collected:** no cookies, IP addresses or personal data. The only name stored is the one you add to the link.
 - **Already set up before this update?** Run `supabase/schema.sql` again. It's safe to re-run and adds the `demo_views` table and the tracking functions.
 
+## Moving demos over from Storylane
+1. In the demo library, click **Import from Storylane**.
+2. Paste the Storylane share links, one per line. Each demo is copied over with:
+   - its screenshots (stored in your own Supabase, so they keep working after Storylane is cancelled)
+   - its hotspots, with their text and the side the tooltip sits on
+   - its intro pop-ups
+   - its presenter notes
+   - its logo, header button and dot colour
+
+Things to know:
+- **Skipped:** video clips and lead forms aren't supported, so they're skipped and listed in the results.
+- **Private demos:** a demo that's private or password-protected in Storylane can't be read. Make it public there, import it, then switch it back.
+- **Passwords:** imported demos start without a password. Add one to any demo that shows client data.
+
+The import runs as the `import-storylane` Edge Function. Only signed-in @syntrove.com users can use it.
+
 ## Email alerts
 - **Turning them on:** in each demo's settings, under **Email alerts**, choose when to be emailed:
   - someone opens the demo

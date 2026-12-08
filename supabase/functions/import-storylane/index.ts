@@ -1,0 +1,124 @@
+// Supabase Edge Function: imports a Storylane demo from its share link into Syntrove Demos.
+// Called from the editor by a signed-in team member. Copies every screenshot into your own storage,
+// so the imported demo keeps working even after the Storylane subscription ends.
+import { convertStorylane } from "./convert.js";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
+const ANON = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const DOMAIN = (Deno.env.get("TEAM_EMAIL_DOMAIN") ?? "syntrove.com").toLowerCase();
+const BUCKET = "demo-assets";
+const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (b: unknown, status = 200) =>
+  new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json" } });
+
+const ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+const rid = (n = 16) => [...crypto.getRandomValues(new Uint8Array(n))].map((x) => ALPHA[x % ALPHA.length]).join("");
+const EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/svg+xml": "svg" };
+
+// Accepts https://<team>.storylane.io/share/<id>, .../demo/<id>, or app.storylane.io/share/<id>
+function parseLink(raw: string): { host: string; id: string } | null {
+  try {
+    const u = new URL(String(raw).trim());
+    if (u.protocol !== "https:" || !/(^|\.)storylane\.io$/i.test(u.hostname)) return null;
+    const m = u.pathname.match(/\/(?:share|demo)\/([a-z0-9]{6,40})\/?$/i);
+    return m ? { host: u.hostname, id: m[1] } : null;
+  } catch { return null; }
+}
+
+async function storylaneData(host: string, id: string) {
+  const r = await fetch(`https://${host}/demo/${id}?embed=inline`, { headers: { "User-Agent": UA, Accept: "text/html" } });
+  if (!r.ok) throw new Error(`Storylane answered ${r.status} for that link.`);
+  const html = await r.text();
+  const m = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  if (!m) throw new Error("Couldn't read that demo. Is the link public (not password-protected or private)?");
+  const raw = JSON.parse(m[1])?.props?.pageProps?.ssResponseDataStr;
+  if (!raw) throw new Error("That demo needs a password or sign-in on Storylane. Make it public there, import it, then switch it back.");
+  return JSON.parse(raw);
+}
+
+async function upload(path: string, bytes: Uint8Array, type: string) {
+  const r = await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}/${path}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${SERVICE}`, apikey: SERVICE, "Content-Type": type, "Cache-Control": "max-age=31536000", "x-upsert": "false" },
+    body: bytes,
+  });
+  if (!r.ok) throw new Error(`Saving a screenshot failed (${r.status}).`);
+  return `${SUPABASE_URL}/storage/v1/object/public/${BUCKET}/${path}`;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "method" }, 405);
+
+  // Only signed-in team members may import.
+  const ures = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    headers: { authorization: req.headers.get("authorization") ?? "", apikey: ANON },
+  });
+  const user = ures.ok ? await ures.json() : null;
+  if (!String(user?.email ?? "").toLowerCase().endsWith("@" + DOMAIN)) return json({ error: "Sign in with your team email to import." }, 403);
+
+  let body: Record<string, unknown>;
+  try { body = await req.json(); } catch { return json({ error: "bad json" }, 400); }
+  const link = parseLink(String(body.url ?? ""));
+  if (!link) return json({ error: "That isn't a Storylane share link (https://…storylane.io/share/…)." }, 400);
+
+  const demoId = rid(16);
+  const uploaded: string[] = [];
+  try {
+    const data = await storylaneData(link.host, link.id);
+    const { demo, notes, images, skipped } = convertStorylane(data, rid);
+
+    // Copy screenshots (and logo) into our own storage, a few at a time.
+    const urlFor: Record<string, { path: string; url: string; tag: string; type: string }> = {};
+    for (let i = 0; i < images.length; i += 4) {
+      await Promise.all(images.slice(i, i + 4).map(async (img: { key: string; url: string }) => {
+        const r = await fetch(img.url, { headers: { "User-Agent": UA } });
+        if (!r.ok) throw new Error(`Couldn't download a screenshot (${r.status}).`);
+        const type = (r.headers.get("content-type") || "image/png").split(";")[0].trim();
+        const path = `${demoId}/${rid(12)}.${EXT[type] ?? "png"}`;
+        const url = await upload(path, new Uint8Array(await r.arrayBuffer()), type);
+        uploaded.push(path);
+        urlFor[img.key] = { path, url, tag: "plain", type };
+      }));
+    }
+
+    const steps = demo.steps.map(({ _image, _page, _auto, ...s }: Record<string, unknown>) => ({ ...s, asset: urlFor[_image as string] }));
+    const content = { ...demo, logo: demo.logo ? { asset: urlFor.logo } : null, steps };
+    const row = {
+      id: demoId,
+      label: "",
+      is_protected: false,
+      salt: null,
+      content: JSON.stringify(content),
+      notes: JSON.stringify(notes),
+      asset_paths: uploaded,
+      created_by: user.id,
+      alerts: { open: true, finish: true, cta: true, namedOnly: true, to: [String(user.email).toLowerCase()], title: demo.name, ctaLabel: demo.cta },
+    };
+    const ins = await fetch(`${SUPABASE_URL}/rest/v1/demos`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${SERVICE}`, apikey: SERVICE, "Content-Type": "application/json", Prefer: "return=minimal" },
+      body: JSON.stringify(row),
+    });
+    if (!ins.ok) throw new Error(`Saving the demo failed (${ins.status}).`);
+    return json({ ok: true, id: demoId, name: demo.name, steps: steps.length,
+                  highlights: steps.reduce((a: number, s: { hl: unknown[] }) => a + s.hl.length, 0), skipped });
+  } catch (e) {
+    // Clean up any screenshots copied before the failure.
+    if (uploaded.length) {
+      await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${SERVICE}`, apikey: SERVICE, "Content-Type": "application/json" },
+        body: JSON.stringify({ prefixes: uploaded }),
+      }).catch(() => {});
+    }
+    return json({ ok: false, error: e instanceof Error ? e.message : String(e) }, 422);
+  }
+});

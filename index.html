@@ -430,7 +430,7 @@ function renderTop(){
   const t=$('#top'),who=CLOUD&&me?`<span class="stat">${esc(me.email)}</span><button class="btn sm" data-act="signOut">Sign out</button>`:'';
   if(view==='ins'){t.innerHTML=`<button class="logo" data-act="lib" aria-label="All demos"><i></i></button><b style="font-family:Poppins">${esc(cur.name)}</b><span class="sp"></span>
   <div class="seg" role="group" aria-label="Date range">${[[7,'7 days'],[30,'30 days'],[90,'90 days'],[0,'All time']].map(([d,l])=>`<button data-act="insRange" data-v="${d}" class="${insDays===d?'on':''}">${l}</button>`).join('')}</div><button class="btn" data-act="toEd">Edit demo</button><button class="btn" data-act="share">Share</button>`;return}
-  if(view==='lib'){t.innerHTML=`<button class="logo" data-act="lib"><i></i>Syntrove Demos</button><span class="sp"></span>${who}<button class="btn pri" data-act="new">+ New demo</button>`;return}
+  if(view==='lib'){t.innerHTML=`<button class="logo" data-act="lib"><i></i>Syntrove Demos</button><span class="sp"></span>${who}<button class="btn" data-act="importSL">Import from Storylane</button><button class="btn pri" data-act="new">+ New demo</button>`;return}
   t.innerHTML=`<button class="logo" data-act="lib" aria-label="All demos"><i></i></button><input class="nm" type="text" value="${esc(cur.name)}" data-k="d.name" aria-label="Demo name">
   <div class="seg" role="group" aria-label="Demo type"><button data-act="mode" data-v="guided" class="${cur.mode==='guided'?'on':''}">Self-guided</button><button data-act="mode" data-v="sales" class="${cur.mode==='sales'?'on':''}">Sales-led</button></div>
   <span class="sp"></span><span class="stat" id="stat">All changes saved</span><button class="btn" data-act="insights">Insights</button><button class="btn" data-act="share">${cur._key?'🔒 ':''}Share</button><button class="btn pri" data-act="present">▶ Preview</button>`;
@@ -688,6 +688,30 @@ const A={
   insRange(v){showIns(+v)},
   toEd(){showEd()},
   clearViews(){confirmBox('Clear all views?',`Every recorded view of “${cur.name}” will be deleted. This can't be undone.`,'Clear views',async()=>{try{await S.clearViews(cur.id);toast('Views cleared')}catch(e){toast('Could not clear: '+(e.message||e))}showIns()})},
+  importSL(){
+    if(!CLOUD){toast('Importing needs the app connected to Supabase');return}
+    modal(`<h3>Import from Storylane</h3><p>Paste Storylane share links, one per line. Each demo's screenshots, hotspots, pop-ups, logo and header button are copied here. Video clips and lead forms aren't supported and are skipped.</p>
+    <label for="slLinks">Share links</label><textarea id="slLinks" rows="6" placeholder="https://syntrove.storylane.io/share/…"></textarea>
+    <div id="slOut" class="hint" style="margin-top:10px;white-space:pre-wrap"></div>
+    <div class="row"><button class="btn" data-act="closeModal" id="slClose">Close</button><button class="btn pri" id="slGo">Import</button></div>`);
+    $('#slLinks').focus();
+    $('#slGo').onclick=async()=>{
+      const links=[...new Set($('#slLinks').value.split(/\s+/).map(x=>x.trim()).filter(x=>/^https:\/\/[^\s]*storylane\.io\//i.test(x)))];
+      const out=$('#slOut');if(!links.length){out.textContent='Paste at least one https://…storylane.io/share/… link.';return}
+      $('#slGo').disabled=true;$('#slLinks').disabled=true;let ok=0;const lines=[];
+      for(const [i,u] of links.entries()){
+        lines[i]=`${i+1}/${links.length} Importing ${u.replace(/^https:\/\//,'')}…`;out.textContent=lines.join('\n');
+        try{const {data,error}=await sb.functions.invoke('import-storylane',{body:{url:u}});
+          let res=data;if(error&&error.context&&typeof error.context.json==='function'){try{res=await error.context.json()}catch(x){}}
+          if(res&&res.ok){ok++;const sk=Object.entries(res.skipped||{}).map(([k,n])=>`${n} ${k}`).join(', ');lines[i]=`✓ ${res.name}: ${res.steps} steps, ${res.highlights} hotspots${sk?` (skipped ${sk})`:''}`}
+          else lines[i]=`✗ ${u}: ${(res&&res.error)||(error&&error.message)||'failed'}`}
+        catch(e){lines[i]=`✗ ${u}: ${e.message||e}`}
+        out.textContent=lines.join('\n');
+      }
+      out.textContent=lines.join('\n')+`\n\nImported ${ok} of ${links.length}. Imported demos are not password-protected; add a password to any that show client data.`;
+      $('#slGo').disabled=false;$('#slLinks').disabled=false;$('#slLinks').value='';showLib();
+    };
+  },
   async testAlert(){
     const to=alertTo(cur.alerts);if(!to.length){toast('Add at least one email address');return}
     if(!CLOUD){toast('Alerts send once the app is connected to Supabase');return}
