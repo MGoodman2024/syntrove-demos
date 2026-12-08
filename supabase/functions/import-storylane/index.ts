@@ -43,6 +43,16 @@ async function storylaneData(host: string, id: string) {
   return JSON.parse(raw);
 }
 
+function sniffType(b: Uint8Array): string | null {
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return "image/gif";
+  if (b.length > 12 && String.fromCharCode(b[0], b[1], b[2], b[3], b[8], b[9], b[10], b[11]) === "RIFFWEBP") return "image/webp";
+  const head = new TextDecoder().decode(b.subarray(0, 256)).trimStart().toLowerCase();
+  if (head.startsWith("<svg") || (head.startsWith("<?xml") && head.includes("<svg"))) return "image/svg+xml";
+  return null;
+}
+
 // Reads width/height from a PNG, JPEG, GIF or WebP header (for image pop-ups, whose size Storylane doesn't store).
 function imageSize(b: Uint8Array): { w: number; h: number } | null {
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
@@ -101,9 +111,11 @@ Deno.serve(async (req) => {
       await Promise.all(images.slice(i, i + 4).map(async (img: { key: string; url: string }) => {
         const r = await fetch(img.url, { headers: { "User-Agent": UA } });
         if (!r.ok) throw new Error(`Couldn't download a screenshot (${r.status}).`);
-        const type = (r.headers.get("content-type") || "image/png").split(";")[0].trim();
-        const path = `${demoId}/${rid(12)}.${EXT[type] ?? "png"}`;
         const bytes = new Uint8Array(await r.arrayBuffer());
+        // Storylane sometimes labels screenshots with the wrong type (e.g. multipart/form-data), so read it from the bytes.
+        const type = sniffType(bytes) ?? (r.headers.get("content-type") || "").split(";")[0].trim();
+        if (!EXT[type]) throw new Error("A screenshot in this demo isn't an image file we can use.");
+        const path = `${demoId}/${rid(12)}.${EXT[type]}`;
         const url = await upload(path, bytes, type);
         uploaded.push(path);
         urlFor[img.key] = { path, url, tag: "plain", type };
