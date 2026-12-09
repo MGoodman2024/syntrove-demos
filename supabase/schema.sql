@@ -255,3 +255,106 @@ end $$;
 revoke all on function public.demo_lead_alert() from public, anon, authenticated;
 drop trigger if exists demo_lead_alert on public.demo_leads;
 create trigger demo_lead_alert after insert on public.demo_leads for each row execute function public.demo_lead_alert();
+
+-- 8. Accounts: which companies view demos -----------------------------------
+-- Companies come from (a) personalised links (?company= or ?r=Name, Company), (b) the lead form,
+-- and (c) an IP-to-company lookup (IPLocate) done by the enrich-company Edge Function.
+-- Raw IP addresses are never stored: only a salted hash, used to cache lookups and group visits.
+alter table public.demo_views add column if not exists company    text;   -- from the link
+alter table public.demo_views add column if not exists host_url   text;   -- page the demo was embedded in
+alter table public.demo_views add column if not exists ip_hash    text;
+alter table public.demo_views add column if not exists ip_company text;
+alter table public.demo_views add column if not exists ip_domain  text;
+alter table public.demo_views add column if not exists ip_type    text;   -- business, education, government, isp, hosting
+create index if not exists demo_views_ip_hash on public.demo_views (ip_hash);
+
+create table if not exists private.ip_company (
+  ip_hash text primary key, name text, domain text, type text,
+  status text not null default 'pending',          -- pending | done
+  looked_up_at timestamptz not null default now()
+);
+insert into private.settings (key, value) values ('ip_salt', encode(extensions.gen_random_bytes(16), 'hex'))
+on conflict (key) do nothing;
+
+drop function if exists public.track_view(uuid, text, int, int, boolean, boolean, boolean, text, text, text, text);
+create or replace function public.track_view(
+  p_id uuid, p_demo text, p_step int, p_total int,
+  p_unlocked boolean, p_completed boolean, p_cta boolean,
+  p_path text default null, p_recipient text default null,
+  p_device text default null, p_referrer text default null,
+  p_company text default null, p_host text default null)
+returns void language plpgsql security definer set search_path = public, private, extensions as $$
+declare
+  is_new boolean; ip text; h text; c record; url text; secret text;
+begin
+  if not exists (select 1 from demos where id = p_demo) then return; end if;
+  is_new := not exists (select 1 from demo_views where id = p_id);
+  insert into demo_views as v (id, demo_id, recipient, device, referrer, max_step, total_steps, unlocked, completed, cta_clicked, paths, company, host_url)
+  values (p_id, p_demo, left(p_recipient, 80), left(p_device, 20), left(p_referrer, 200),
+          greatest(0, least(coalesce(p_step, 0), 500)), greatest(0, least(coalesce(p_total, 0), 500)),
+          coalesce(p_unlocked, false), coalesce(p_completed, false), coalesce(p_cta, false),
+          case when p_path is null then '{}'::text[] else array[left(p_path, 80)] end,
+          nullif(left(trim(p_company), 120), ''), nullif(left(p_host, 300), ''))
+  on conflict (id) do update set
+    last_seen   = now(),
+    seconds     = least(extract(epoch from now() - v.started_at)::int, 86400),
+    max_step    = greatest(v.max_step, excluded.max_step),
+    total_steps = excluded.total_steps,
+    unlocked    = v.unlocked or excluded.unlocked,
+    completed   = v.completed or excluded.completed,
+    cta_clicked = v.cta_clicked or excluded.cta_clicked,
+    paths       = case when p_path is null or coalesce(array_length(v.paths, 1), 0) >= 50
+                       then v.paths else v.paths || left(p_path, 80) end
+  where v.demo_id = excluded.demo_id;
+
+  if not is_new then return; end if;
+  -- Company lookup, first call of a session only.
+  begin
+    ip := trim(split_part(coalesce(
+            current_setting('request.headers', true)::json->>'cf-connecting-ip',
+            current_setting('request.headers', true)::json->>'x-forwarded-for', ''), ',', 1));
+  exception when others then ip := null; end;
+  if coalesce(ip, '') = '' then return; end if;
+  h := encode(digest((select value from settings where key = 'ip_salt') || ip, 'sha256'), 'hex');
+  update demo_views set ip_hash = h where id = p_id;
+
+  select * into c from ip_company where ip_hash = h;
+  if found and (c.status = 'done' and c.looked_up_at > now() - interval '30 days'
+                or c.status = 'pending' and c.looked_up_at > now() - interval '1 day') then
+    if c.status = 'done' then
+      update demo_views set ip_company = c.name, ip_domain = c.domain, ip_type = c.type where id = p_id;
+    end if;
+    return;
+  end if;
+  -- Stay inside the free plan: at most 900 lookups a day.
+  if (select count(*) from ip_company where looked_up_at > now() - interval '1 day') >= 900 then return; end if;
+  select value into url    from settings where key = 'enrich_url';
+  select value into secret from settings where key = 'alerts_secret';
+  if url is null or secret is null then return; end if;
+  insert into ip_company (ip_hash) values (h)
+    on conflict (ip_hash) do update set status = 'pending', looked_up_at = now();
+  -- The address goes to the lookup function in the request body only; it isn't saved anywhere.
+  perform net.http_post(url := url,
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-alert-secret', secret),
+    body    := jsonb_build_object('ip', ip, 'ip_hash', h));
+end $$;
+revoke all on function public.track_view(uuid, text, int, int, boolean, boolean, boolean, text, text, text, text, text, text) from public;
+grant execute on function public.track_view(uuid, text, int, int, boolean, boolean, boolean, text, text, text, text, text, text) to anon, authenticated;
+
+-- Called by the enrich-company Edge Function (service role only).
+create or replace function public.save_ip_company(p_hash text, p_name text, p_domain text, p_type text)
+returns void language plpgsql security definer set search_path = public, private as $$
+begin
+  update ip_company set name = nullif(left(p_name, 160), ''), domain = nullif(lower(left(p_domain, 160)), ''),
+         type = nullif(left(p_type, 20), ''), status = 'done', looked_up_at = now()
+   where ip_hash = p_hash;
+  update demo_views set ip_company = nullif(left(p_name, 160), ''), ip_domain = nullif(lower(left(p_domain, 160)), ''),
+         ip_type = nullif(left(p_type, 20), '')
+   where ip_hash = p_hash and ip_type is null and started_at > now() - interval '31 days';
+end $$;
+revoke all on function public.save_ip_company(text, text, text, text) from public, anon, authenticated;
+grant execute on function public.save_ip_company(text, text, text, text) to service_role;
+
+insert into private.settings (key, value) values
+  ('enrich_url', 'https://YOUR-PROJECT-REF.supabase.co/functions/v1/enrich-company')
+on conflict (key) do nothing;

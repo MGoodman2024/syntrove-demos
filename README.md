@@ -134,6 +134,20 @@ The source is in `extension/`. Rebuild the download with `zip -r syntrove-demo-r
   - The form is skipped when the link already carries the details, for example `…/d/<id>?name=Jane%20Doe&email=jane@acme.com&company=Acme`.
 - **Personalised text:** write `{first_name}`, `{name}` or `{company}` in any tooltip or pop-up. The values come from the link (`?first_name=`, `?company=`, or `?r=Jane, Acme`) or from the lead form.
 
+## Accounts: which companies viewed your demos
+Click **Accounts** in the demo library for one row per company across all demos, like Storylane's account export:
+last demo viewed, last view, visits, demos viewed, how far they got, leads, intent, the page the demo was embedded on, and where they came from. **Copy as CSV** and **Download CSV** export it.
+
+- **How companies are identified**, best first:
+  - the lead form (company, or the work email's domain)
+  - personalised links (`?company=Acme` or `?r=Jane Doe, Acme`)
+  - an IP-address lookup by [IPLocate](https://www.iplocate.io). Home, mobile and VPN connections can't be matched and are counted separately.
+- **Intent** is High, Medium or Low, from visits, progress, header-button clicks, leads and how recent the last visit was.
+- **Your own company** is hidden unless you tick **Include syntrove.com**.
+
+**Setting up the IP lookup:** create a free IPLocate account (1,000 lookups a day), copy the API key, and add it in Supabase under **Edge Functions → Secrets** as `IPLOCATE_API_KEY`. Lookups are cached for 30 days and capped at 900 a day.
+**Privacy:** IP addresses are never stored. The database keeps only a salted hash (to cache lookups) and the company name. If you have EU viewers, mention demo analytics in your privacy notice.
+
 ## Email alerts
 - **Turning them on:** in each demo's settings, under **Email alerts**, choose when to be emailed:
   - someone opens the demo

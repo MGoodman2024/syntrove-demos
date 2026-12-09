@@ -154,6 +154,15 @@ table.t td.n,table.t th.n{text-align:right;font-variant-numeric:tabular-nums}
 .yes{color:#15803d;font-weight:600}
 </style>
 <main id="ins" class="ins" hidden></main>
+<main id="acc" class="ins" hidden></main>
+<style>
+.intent{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:99px}
+.intent.High{background:#dcfce7;color:#14532d}.intent.Medium{background:#fef3c7;color:#713f12}.intent.Low{background:var(--panel);color:var(--mute)}
+.acc-tools{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:0 0 16px;font-size:14px}
+.acc-tools label{display:flex;gap:6px;align-items:center;margin:0;font-weight:400}
+table.t td .who{display:block;font-size:12px;color:var(--mute);max-width:260px;overflow:hidden;text-overflow:ellipsis}
+table.t td.url{max-width:240px;overflow:hidden;text-overflow:ellipsis}
+</style>
 
 <style>
 .vw{position:fixed;inset:0;background:#f4f4f6;color:#1d1b4b;display:flex;flex-direction:column;z-index:40;font-family:Poppins,Inter,sans-serif;color-scheme:light}
@@ -265,10 +274,10 @@ const L={
   lall:()=>ldb?idb('leads','readonly',s=>s.getAll()):[...mem.leads.values()],
   ldel:k=>ldb?idb('leads','readwrite',s=>s.delete(k)):mem.leads.delete(k)
 };
-const tParams=e=>({p_id:e.id,p_demo:e.demo,p_step:e.step,p_total:e.total,p_unlocked:e.unlocked,p_completed:e.completed,p_cta:e.cta,p_path:e.path||null,p_recipient:e.recipient||null,p_device:e.device,p_referrer:e.referrer||null});
+const tParams=e=>({p_id:e.id,p_demo:e.demo,p_step:e.step,p_total:e.total,p_unlocked:e.unlocked,p_completed:e.completed,p_cta:e.cta,p_path:e.path||null,p_recipient:e.recipient||null,p_device:e.device,p_referrer:e.referrer||null,p_company:e.company||null,p_host:e.host||null});
 async function localTrack(e){
   const v=await L.vget(e.id),now=new Date().toISOString();
-  if(!v){await L.vput({id:e.id,demo_id:e.demo,recipient:e.recipient||null,device:e.device,referrer:e.referrer||null,started_at:now,last_seen:now,seconds:0,max_step:e.step,total_steps:e.total,unlocked:e.unlocked,completed:e.completed,cta_clicked:e.cta,paths:e.path?[e.path]:[]});return}
+  if(!v){await L.vput({id:e.id,demo_id:e.demo,recipient:e.recipient||null,device:e.device,referrer:e.referrer||null,company:e.company||null,host_url:e.host||null,started_at:now,last_seen:now,seconds:0,max_step:e.step,total_steps:e.total,unlocked:e.unlocked,completed:e.completed,cta_clicked:e.cta,paths:e.path?[e.path]:[]});return}
   Object.assign(v,{last_seen:now,seconds:Math.min(86400,Math.round((Date.now()-Date.parse(v.started_at))/1000)),max_step:Math.max(v.max_step,e.step),total_steps:e.total,unlocked:v.unlocked||e.unlocked,completed:v.completed||e.completed,cta_clicked:v.cta_clicked||e.cta});
   if(e.path&&v.paths.length<50)v.paths.push(e.path);await L.vput(v);
 }
@@ -306,6 +315,16 @@ const S={
     if(CLOUD){let q=sb.from('demo_leads').select('*').eq('demo_id',id).order('created_at',{ascending:false}).limit(2000);if(since)q=q.gte('created_at',since);return chk(await q)}
     return (await L.lall()).filter(v=>v.demo_id===id&&(!since||v.created_at>=since)).sort((a,b)=>b.created_at.localeCompare(a.created_at));
   },
+  async allViews(days){
+    const since=days?new Date(Date.now()-days*864e5).toISOString():'';
+    if(CLOUD){let q=sb.from('demo_views').select('id,demo_id,recipient,company,ip_company,ip_domain,ip_type,ip_hash,host_url,referrer,started_at,last_seen,max_step,total_steps,unlocked,completed,cta_clicked').order('started_at',{ascending:false}).limit(20000);if(since)q=q.gte('started_at',since);return chk(await q)}
+    return (await L.vall()).filter(v=>!since||v.started_at>=since);
+  },
+  async allLeads(days){
+    const since=days?new Date(Date.now()-days*864e5).toISOString():'';
+    if(CLOUD){let q=sb.from('demo_leads').select('*').order('created_at',{ascending:false}).limit(5000);if(since)q=q.gte('created_at',since);return chk(await q)}
+    return (await L.lall()).filter(v=>!since||v.created_at>=since);
+  },
   async clearViews(id){if(CLOUD)chk(await sb.from('demo_views').delete().eq('demo_id',id));else for(const v of await L.vall())if(v.demo_id===id)await L.vdel(v.id)}
 };
 
@@ -314,7 +333,7 @@ let tT;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('sh
 function modal(html){const m=$('#modal');m.innerHTML=`<div role="dialog" aria-modal="true">${html}</div>`;m.hidden=false;return m}
 const closeModal=()=>{$('#modal').hidden=true};
 function confirmBox(title,msg,yes,ok){modal(`<h3>${esc(title)}</h3><p>${esc(msg)}</p><div class="row"><button class="btn" data-act="closeModal">Cancel</button><button class="btn pri" id="mYes">${esc(yes)}</button></div>`);$('#mYes').onclick=()=>{closeModal();ok()}}
-function setView(v){view=v;for(const id of ['msg','lib','ed','ins'])$('#'+id).hidden=id!==v;$('#top').hidden=!['lib','ed','ins'].includes(v);$('#localBar').hidden=CLOUD||v==='viewer'}
+function setView(v){view=v;for(const id of ['msg','lib','ed','ins','acc'])$('#'+id).hidden=id!==v;$('#top').hidden=!['lib','ed','ins','acc'].includes(v);$('#localBar').hidden=CLOUD||v==='viewer'}
 function msg(html){setView('msg');$('#msg').innerHTML=`<div class="mcard">${html}</div>`}
 const progress=(i,n)=>{const p=$('#msg .prog i');if(p)p.style.width=(i/n*100)+'%'};
 function shareUrl(id,r){const q=r?'?r='+encodeURIComponent(r.trim().slice(0,80)):'';if(CLOUD&&CFG.publicBaseUrl)return CFG.publicBaseUrl.replace(/\/+$/,'')+'/d/'+id+q;return location.href.split('#')[0].split('?')[0]+q+'#d-'+id}
@@ -462,7 +481,8 @@ function renderTop(){
   const t=$('#top'),who=CLOUD&&me?`<span class="stat">${esc(me.email)}</span><button class="btn sm" data-act="signOut">Sign out</button>`:'';
   if(view==='ins'){t.innerHTML=`<button class="logo" data-act="lib" aria-label="All demos"><i></i></button><b style="font-family:Poppins">${esc(cur.name)}</b><span class="sp"></span>
   <div class="seg" role="group" aria-label="Date range">${[[7,'7 days'],[30,'30 days'],[90,'90 days'],[0,'All time']].map(([d,l])=>`<button data-act="insRange" data-v="${d}" class="${insDays===d?'on':''}">${l}</button>`).join('')}</div><button class="btn" data-act="toEd">Edit demo</button><button class="btn" data-act="share">Share</button>`;return}
-  if(view==='lib'){t.innerHTML=`<button class="logo" data-act="lib"><i></i>Syntrove Demos</button><span class="sp"></span>${who}<button class="btn pri" data-act="new">+ New demo</button>`;return}
+  if(view==='lib'){t.innerHTML=`<button class="logo" data-act="lib"><i></i>Syntrove Demos</button><span class="sp"></span>${who}<button class="btn" data-act="accounts">Accounts</button><button class="btn pri" data-act="new">+ New demo</button>`;return}
+  if(view==='acc'){t.innerHTML=`<button class="logo" data-act="lib"><i></i>Syntrove Demos</button><b style="font-family:Poppins">Accounts</b><span class="sp"></span><div class="seg" role="group" aria-label="Date range">${[[30,'30 days'],[90,'90 days'],[365,'1 year'],[0,'All time']].map(([d,l])=>`<button data-act="accRange" data-v="${d}" class="${accDays===d?'on':''}">${l}</button>`).join('')}</div>`;return}
   t.innerHTML=`<button class="logo" data-act="lib" aria-label="All demos"><i></i></button><input class="nm" type="text" value="${esc(cur.name)}" data-k="d.name" aria-label="Demo name">
   <div class="seg" role="group" aria-label="Demo type"><button data-act="mode" data-v="guided" class="${cur.mode==='guided'?'on':''}">Self-guided</button><button data-act="mode" data-v="sales" class="${cur.mode==='sales'?'on':''}">Sales-led</button></div>
   <span class="sp"></span><span class="stat" id="stat">All changes saved</span><button class="btn" data-act="insights">Insights</button><button class="btn" data-act="share">${cur._key?'🔒 ':''}Share</button><button class="btn pri" data-act="present">▶ Preview</button>`;
@@ -718,8 +738,86 @@ async function showIns(days=insDays){
   </tbody></table></div><button class="btn sm" style="margin-top:16px" data-act="clearViews">Clear all views for this demo</button></section>`;
 }
 
+/* ---------------- accounts (companies across all demos) ---------------- */
+let accDays=90,accRows=[],accOpt={own:false,sort:'recent'};
+const FREEMAIL=new Set('gmail.com googlemail.com yahoo.com ymail.com hotmail.com outlook.com live.com msn.com icloud.com me.com mac.com aol.com proton.me protonmail.com gmx.com gmx.net mail.com zoho.com yandex.com hey.com fastmail.com comcast.net verizon.net att.net sbcglobal.net'.split(' '));
+const COMPANY_TYPES=new Set(['business','education','government','']);
+const normName=n=>String(n||'').toLowerCase().replace(/[.,]/g,' ').replace(/\b(inc|llc|ltd|plc|corp|corporation|co|company|gmbh|sa|ag|bv)\b/g,'').replace(/\s+/g,' ').trim();
+const mailDomain=e=>{const d=String(e||'').toLowerCase().split('@')[1]||'';return d&&!FREEMAIL.has(d)?d:''};
+function buildAccounts(vs,leads,demoNames){
+  const byView={};leads.forEach(l=>{if(l.view_id)(byView[l.view_id]??=[]).push(l)});
+  const ids=[],anon={isp:0,none:0};
+  for(const v of vs){
+    const ls=byView[v.id]||[],ld=ls[0]?.data||{};
+    const rc=String(v.recipient||'').split(',').slice(1).join(',').trim();
+    let name=ld.company||v.company||rc||'',domain=mailDomain(ld.email),src=ls.length?'Lead form':(v.company||rc)?'Link':'';
+    const ipOk=v.ip_company&&COMPANY_TYPES.has(String(v.ip_type||'').toLowerCase());
+    if(!name&&!domain&&ipOk){name=v.ip_company;domain=String(v.ip_domain||'').toLowerCase();src='IP lookup'}
+    else if(!name&&domain){name=domain;src='Lead form'}
+    if(!name&&!domain){if(v.ip_type&&!ipOk)anon.isp++;else anon.none++;continue}
+    if(!domain&&ipOk&&normName(v.ip_company)===normName(name))domain=String(v.ip_domain||'').toLowerCase();
+    ids.push({v,ls,name,domain,src,person:ld.name||String(v.recipient||'').split(',')[0].trim()});
+  }
+  // leads whose session isn't in range still count for their company
+  const viewIds=new Set(vs.map(v=>v.id));
+  const n2d={};ids.forEach(x=>{if(x.domain)n2d[normName(x.name)]??=x.domain});
+  const acc={};
+  for(const x of ids){
+    const key=x.domain||n2d[normName(x.name)]||normName(x.name),v=x.v,last=v.last_seen||v.started_at;
+    const a=acc[key]??={name:x.name,domain:x.domain||n2d[normName(x.name)]||'',visits:0,demos:new Set(),last:'',lastDemo:'',done:0,cta:false,leads:0,best:0,people:new Set(),src:new Set(),host:'',ref:''};
+    if(x.src!=='IP lookup'&&a.src.size===1&&a.src.has('IP lookup'))a.name=x.name;
+    a.visits++;a.demos.add(v.demo_id);a.src.add(x.src);if(x.person)a.people.add(x.person);
+    if(last>a.last){a.last=last;a.lastDemo=v.demo_id;a.host=v.host_url||a.host;a.ref=v.referrer||a.ref}
+    if(v.completed)a.done++;if(v.cta_clicked)a.cta=true;a.leads+=x.ls.length;
+    a.best=Math.max(a.best,v.unlocked?Math.min(1,v.max_step/(v.total_steps||1)):0);
+  }
+  for(const l of leads){if(l.view_id&&viewIds.has(l.view_id))continue;const d=mailDomain(l.data?.email),nm=l.data?.company||'',key=d||n2d[normName(nm)]||normName(nm);const a=key&&acc[key];if(a){a.leads++;if(l.data?.name)a.people.add(l.data.name)}}
+  const own=String(CFG.teamEmailDomain||'').toLowerCase();
+  const rows=Object.values(acc).map(a=>{
+    const age=(Date.now()-Date.parse(a.last))/864e5;
+    let sc=Math.min(a.visits,5)+(a.done?2:0)+(a.cta?3:0)+(a.leads?4:0)+(a.demos.size>1?1:0)+(a.best>=.5?1:0);
+    if(age>90)sc-=3;else if(age>30)sc-=1;
+    return {...a,demos:a.demos.size,people:[...a.people],src:[...a.src],intent:sc>=7?'High':sc>=4?'Medium':'Low',score:sc,demoName:demoNames[a.lastDemo]||'Deleted demo',own:!!own&&(a.domain===own||a.domain.endsWith('.'+own))};
+  });
+  return {rows,anon};
+}
+const accCsv=()=>{const q=v=>{let s=String(v??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return `"${s.replace(/"/g,'""')}"`};
+  const cols=['Company Name','Company Domain','Identified By','People','Last Demo Viewed','Last Demo Link','Last View','Total Visits','Demos Viewed','Finished','Clicked CTA','Leads','Intent','Host URL','Referer'];
+  return [cols.map(q).join(','),...accRows.map(a=>[a.name,a.domain,a.src.join(' + '),a.people.join('; '),a.demoName,shareUrl(a.lastDemo),new Date(a.last).toISOString().replace('T',' ').slice(0,19)+' UTC',a.visits,a.demos,a.done,a.cta?'Yes':'No',a.leads,a.intent,a.host,a.ref].map(q).join(','))].join('\r\n')};
+async function showAccounts(days=accDays){
+  accDays=days;setView('acc');renderTop();const I=$('#acc');I.innerHTML='<p class="hint">Loading accounts…</p>';
+  let vs,leads=[];try{[vs,leads]=await Promise.all([S.allViews(days),S.allLeads(days).catch(()=>[])]);if(!rows.length)rows=await S.list()}catch(e){I.innerHTML=`<div class="empty"><h2>Could not load accounts</h2><p>${esc(e.message||e)}</p></div>`;return}
+  const names=Object.fromEntries(rows.map(r=>[r.id,parseRow(r).name]));
+  const {rows:all,anon}=buildAccounts(vs,leads,names);
+  const ownN=all.filter(a=>a.own).length;
+  let list=all.filter(a=>accOpt.own||!a.own);
+  const ord={High:3,Medium:2,Low:1};
+  list.sort(accOpt.sort==='intent'?(a,b)=>b.score-a.score||b.last.localeCompare(a.last):accOpt.sort==='visits'?(a,b)=>b.visits-a.visits||b.last.localeCompare(a.last):(a,b)=>b.last.localeCompare(a.last));
+  accRows=list;
+  const range=days?(days===365?'the last year':`the last ${days} days`):'all time';
+  const when=t=>new Date(t).toLocaleString(undefined,{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+  const hi=list.filter(a=>a.intent==='High').length,unk=anon.isp+anon.none;
+  const host=u=>{try{const x=new URL(u);return x.host+x.pathname.replace(/\/$/,'')}catch(e){return u||''}};
+  I.innerHTML=`<h1>${list.length} compan${list.length===1?'y':'ies'} viewed your demos</h1>
+  <p class="sub">All demos · ${range}${hi?` · ${hi} showing high intent`:''}</p>
+  <div class="acc-tools">
+   <label><input type="checkbox" id="accOwn" ${accOpt.own?'checked':''}> Include ${esc(CFG.teamEmailDomain||'your own company')}${ownN?` (${ownN})`:''}</label>
+   <label>Sort by <select id="accSort" style="width:auto;margin:0;padding:5px 10px;font-size:14px">${[['recent','Most recent'],['intent','Intent'],['visits','Visits']].map(([k,l])=>`<option value="${k}" ${accOpt.sort===k?'selected':''}>${l}</option>`).join('')}</select></label>
+   <span class="sp" style="flex:1"></span>
+   ${list.length?`<button class="btn sm" data-act="copyAccounts">Copy as CSV</button><button class="btn sm" data-act="dlAccounts">Download CSV</button>`:''}
+  </div>
+  ${list.length?`<section class="box"><div class="scroll"><table class="t"><thead><tr><th>Company</th><th>Intent</th><th>Last demo viewed</th><th>Last view</th><th class="n">Visits</th><th class="n">Demos</th><th class="n">Furthest</th><th class="n">Leads</th><th>Identified by</th><th>Embedded on</th><th>From</th></tr></thead><tbody>
+  ${list.slice(0,500).map(a=>`<tr><td><b>${esc(a.name)}</b>${a.domain&&a.domain!==a.name?` <span class="hint">${esc(a.domain)}</span>`:''}${a.people.length?`<span class="who">${esc(a.people.slice(0,3).join(', '))}${a.people.length>3?` +${a.people.length-3}`:''}</span>`:''}</td>
+   <td><span class="intent ${a.intent}">${a.intent}</span></td><td>${esc(a.demoName)}</td><td>${when(a.last)}</td><td class="n">${a.visits}</td><td class="n">${a.demos}</td><td class="n">${a.done?'<span class="yes">Finished</span>':pct(a.best)}</td><td class="n">${a.leads||''}</td><td>${esc(a.src.join(' + '))}</td><td class="url" title="${esc(a.host)}">${esc(host(a.host))||'—'}</td><td>${esc(a.ref||'Direct')}</td></tr>`).join('')}
+  </tbody></table></div></section>`:`<div class="empty"><p>No views matched to a company in ${range} yet.</p></div>`}
+  <p class="hint" style="margin-top:16px">Intent is High, Medium or Low from visits, how far they got, header-button clicks, leads and how recent the last visit was.${unk?` ${unk} visit${unk===1?'':'s'} couldn't be matched to a company${anon.isp?` (${anon.isp} from home, mobile or VPN connections)`:''}.`:''} Companies come from personalised links, the lead form and an IP-address lookup; IP matches are a best guess.</p>`;
+  $('#accOwn').onchange=e=>{accOpt.own=e.target.checked;showAccounts()};
+  $('#accSort').onchange=e=>{accOpt.sort=e.target.value;showAccounts()};
+}
+
 /* ---------------- view tracking (viewers only) ---------------- */
 const uuid=()=>crypto.randomUUID?crypto.randomUUID():([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16));
+const inFrame=()=>{try{return window.top!==window}catch(e){return true}};
 const refHost=()=>{try{const h=new URL(document.referrer).host;return h&&h!==location.host?h:''}catch(e){return ''}};
 let tTimer;
 function sendT(now,path){if(!P||!P.T)return;clearTimeout(tTimer);const go=()=>S.track({...P.T,path});if(now||path)go();else tTimer=setTimeout(go,700)}
@@ -767,6 +865,10 @@ const A={
   async insights(){await flush();showIns()},
   insRow(id){openForEdit(id,()=>showIns())},
   insRange(v){showIns(+v)},
+  accounts(){showAccounts()},
+  accRange(v){showAccounts(+v)},
+  async copyAccounts(){try{await navigator.clipboard.writeText(accCsv());toast(`${accRows.length} accounts copied. Paste into Excel or Sheets.`)}catch(e){toast('Copy was blocked by the browser')}},
+  dlAccounts(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([accCsv()],{type:'text/csv'}));a.download=`Accounts ${new Date().toISOString().slice(0,10)}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)},
   toEd(){showEd()},
   clearViews(){confirmBox('Clear all views?',`Every recorded view of “${cur.name}” will be deleted. This can't be undone.`,'Clear views',async()=>{try{await S.clearViews(cur.id);toast('Views cleared')}catch(e){toast('Could not clear: '+(e.message||e))}showIns()})},
   async testAlert(){
@@ -856,7 +958,7 @@ async function openViewer(id){
   try{
     const row=await S.getPublic(id);
     if(!row){msg(`<h1>Demo not found</h1><p>This link may be mistyped, or the demo was removed. Ask the person who sent it for a new link.</p>`);return}
-    const T=(!CLOUD||!editor)?{id:uuid(),demo:id,step:0,total:0,unlocked:!row.is_protected,completed:false,cta:false,recipient:(new URLSearchParams(location.search).get('r')||'').trim().slice(0,80),device:matchMedia('(max-width:700px)').matches?'mobile':'desktop',referrer:refHost(),t0:Date.now()}:null;
+    const T=(!CLOUD||!editor)?{id:uuid(),demo:id,step:0,total:0,unlocked:!row.is_protected,completed:false,cta:false,recipient:(new URLSearchParams(location.search).get('r')||'').trim().slice(0,80),device:matchMedia('(max-width:700px)').matches?'mobile':'desktop',referrer:refHost(),company:(personFromLink().company||'').slice(0,120),host:inFrame()?String(document.referrer||'').slice(0,300):'',t0:Date.now()}:null;
     if(T&&row.is_protected)S.track({...T});
     const go=d=>{$('#msg').hidden=true;if(T){T.unlocked=true;T.total=d.steps.length}play(d,{presenter:false,canExit:editor,T,person:personFromLink()})};
     if(row.is_protected)askPassword('This demo is password protected','Enter the password you were given to view it.',async pw=>go(await unlock(row,pw)));
