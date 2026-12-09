@@ -87,7 +87,7 @@ Alerts are sent by a small Supabase Edge Function through [Resend](https://resen
 ## Using it
 - **Add screens:** drop screenshots on the editor, paste with Ctrl/Cmd+V, or click **+ Add screens**. Each screenshot becomes a step.
 - **Highlights:** click **+ Highlight**.
-  - *Click* to place a pulsing dot with a speech-bubble tooltip (the Storylane hotspot style).
+  - *Click* to place a pulsing dot with a speech-bubble tooltip.
   - *Drag* to place a spotlight box with a tooltip card.
   - Each highlight can jump to any step when clicked.
 - **Intro pop-up:** a centered message before the step's highlights. Use it on step 1 as a welcome.
@@ -133,22 +133,6 @@ The source is in `extension/`. Rebuild the download with `zip -r syntrove-demo-r
   - Leads appear in **Insights** (with **Copy as CSV**) and trigger a "New lead" email.
   - The form is skipped when the link already carries the details, for example `…/d/<id>?name=Jane%20Doe&email=jane@acme.com&company=Acme`.
 - **Personalised text:** write `{first_name}`, `{name}` or `{company}` in any tooltip or pop-up. The values come from the link (`?first_name=`, `?company=`, or `?r=Jane, Acme`) or from the lead form.
-
-## Moving demos over from Storylane
-1. In the demo library, click **Import from Storylane**.
-2. Paste the Storylane share links, one per line. Each demo is copied over with:
-   - its screenshots (stored in your own Supabase, so they keep working after Storylane is cancelled)
-   - its hotspots, with their text and the side the tooltip sits on
-   - its intro pop-ups
-   - its presenter notes
-   - its logo, header button and dot colour
-
-Things to know:
-- **Skipped:** video clips and lead forms aren't supported, so they're skipped and listed in the results.
-- **Private demos:** a demo that's private or password-protected in Storylane can't be read. Make it public there, import it, then switch it back.
-- **Passwords:** imported demos start without a password. Add one to any demo that shows client data.
-
-The import runs as the `import-storylane` Edge Function. Only signed-in @syntrove.com users can use it.
 
 ## Email alerts
 - **Turning them on:** in each demo's settings, under **Email alerts**, choose when to be emailed:
