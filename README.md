@@ -134,6 +134,9 @@ The source is in `extension/`. Rebuild the download with `zip -r syntrove-demo-r
   - The form is skipped when the link already carries the details, for example `…/d/<id>?name=Jane%20Doe&email=jane@acme.com&company=Acme`.
 - **Personalised text:** write `{first_name}`, `{name}` or `{company}` in any tooltip or pop-up. The values come from the link (`?first_name=`, `?company=`, or `?r=Jane, Acme`) or from the lead form.
 
+## Embedding a demo on a website
+In **Share**, click **Copy embed code** and paste it into the page's HTML. In Wix: **Add → Embed code → Embed HTML**. The code keeps the demo's shape at any width. If you personalise the link first, the embed code is personalised too. Views from embedded demos show in Insights, and Accounts lists the page under **Embedded on**.
+
 ## Accounts: which companies viewed your demos
 Click **Accounts** in the demo library for one row per company across all demos, like Storylane's account export:
 last demo viewed, last view, visits, demos viewed, how far they got, leads, intent, the page the demo was embedded on, and where they came from. **Copy as CSV** and **Download CSV** export it.

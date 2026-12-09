@@ -827,6 +827,17 @@ const leave=()=>{if(P&&P.T)S.track({...P.T},true)};
 addEventListener('pagehide',leave);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')leave()});
 
 /* ---------------- share link ---------------- */
+function demoShape(id){
+  // width/height of the demo's first screen, and its name, for the embed code
+  let st=null,name='Syntrove demo';
+  if(cur&&cur.id===id){st=cur.steps.find(x=>x.w&&x.h);name=cur.name||name}
+  else{const r=rows.find(x=>x.id===id);if(r&&!r.is_protected){try{const c=JSON.parse(r.content);st=c.steps.find(x=>x.w&&x.h);name=c.name||name}catch(e){}}else if(r)name=r.label||name}
+  return {ratio:st?Math.min(1.5,Math.max(.3,st.h/st.w)):.625,name};
+}
+function embedCode(id,r){
+  const {ratio,name}=demoShape(id),pad=+(ratio*100).toFixed(2);
+  return `<div style="position:relative;width:100%;height:0;padding-bottom:calc(${pad}% + 130px)">\n  <iframe src="${shareUrl(id,r)}" title="${esc(name)}" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0" allow="fullscreen; clipboard-write" allowfullscreen loading="lazy"></iframe>\n</div>`;
+}
 function shareModal(id,isProt){
   const url=shareUrl(id);
   modal(`<h3>Share this demo</h3><p>${isProt?'Viewers will be asked for the password before anything loads. Send the password separately from the link.':'Anyone with this link can click through the demo. No sign-in needed.'}</p>
@@ -834,8 +845,11 @@ function shareModal(id,isProt){
   <p class="hint" style="margin:4px 0 12px">Adds the name to the link so Insights shows who viewed it.</p>
   <div class="linkrow"><input type="text" id="shUrl" readonly value="${esc(url)}" aria-label="Share link"><button class="btn pri" data-act="copyLink">Copy</button></div>
   ${CLOUD?'':'<p class="hint" style="margin-top:10px">Preview mode: this link only works in this browser. Once config.js has your Supabase keys, links use demo.syntrove.com.</p>'}
-  <div class="row"><a class="btn" id="shOpen" href="${esc(url)}" target="_blank" rel="noopener">Open link</a><button class="btn" data-act="closeModal">Done</button></div>`);
-  $('#shR').oninput=e=>{const u=shareUrl(id,e.target.value);$('#shUrl').value=u;$('#shOpen').href=u};
+  <label for="shEmb" style="margin-top:18px">Embed on a website</label>
+  <textarea id="shEmb" readonly rows="4" style="font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;resize:vertical" aria-label="Embed code">${esc(embedCode(id))}</textarea>
+  <p class="hint" style="margin:4px 0 0">Paste into the page's HTML. In Wix: <b>Add → Embed code → Embed HTML</b>, paste, then drag the box to the width you want; the demo keeps its shape. Views from the page show in Insights and Accounts.</p>
+  <div class="row"><a class="btn" id="shOpen" href="${esc(url)}" target="_blank" rel="noopener">Open link</a><button class="btn" data-act="copyEmbed">Copy embed code</button><button class="btn" data-act="closeModal">Done</button></div>`);
+  $('#shR').oninput=e=>{const u=shareUrl(id,e.target.value);$('#shUrl').value=u;$('#shOpen').href=u;$('#shEmb').value=embedCode(id,e.target.value)};
 }
 
 /* ---------------- actions ---------------- */
@@ -878,6 +892,7 @@ const A={
     toast(error?'Test failed: '+(error.message||error):data&&data.ok?'Test email sent to '+to.join(', '):'Test failed: '+(data&&(data.error||data.status)||'unknown'))},
   async share(){await flush();if(dirty){toast('Save failed; fix that before sharing');return}shareModal(cur.id,!!cur._key)},
   async copyLeads(){try{await navigator.clipboard.writeText(leadCsv());toast(`${insLeads.length} leads copied. Paste into Excel or Sheets.`)}catch(e){toast('Copy was blocked by the browser')}},
+  async copyEmbed(){const i=$('#shEmb');try{await navigator.clipboard.writeText(i.value);toast('Embed code copied')}catch(e){i.select();toast('Press Ctrl/Cmd+C to copy')}},
   async copyLink(){const i=$('#shUrl');try{await navigator.clipboard.writeText(i.value);toast('Link copied')}catch(e){i.select();toast('Press Ctrl/Cmd+C to copy')}},
   present(){play(cur,{presenter:true,canExit:true})},
   exit(){exitPlay();if(view!=='ed'&&view!=='ins')A.lib()},next,back,
@@ -960,7 +975,7 @@ async function openViewer(id){
     if(!row){msg(`<h1>Demo not found</h1><p>This link may be mistyped, or the demo was removed. Ask the person who sent it for a new link.</p>`);return}
     const T=(!CLOUD||!editor)?{id:uuid(),demo:id,step:0,total:0,unlocked:!row.is_protected,completed:false,cta:false,recipient:(new URLSearchParams(location.search).get('r')||'').trim().slice(0,80),device:matchMedia('(max-width:700px)').matches?'mobile':'desktop',referrer:refHost(),company:(personFromLink().company||'').slice(0,120),host:inFrame()?String(document.referrer||'').slice(0,300):'',t0:Date.now()}:null;
     if(T&&row.is_protected)S.track({...T});
-    const go=d=>{$('#msg').hidden=true;if(T){T.unlocked=true;T.total=d.steps.length}play(d,{presenter:false,canExit:editor,T,person:personFromLink()})};
+    const go=d=>{$('#msg').hidden=true;if(T){T.unlocked=true;T.total=d.steps.length}play(d,{presenter:false,canExit:editor&&!inFrame(),T,person:personFromLink()})};
     if(row.is_protected)askPassword('This demo is password protected','Enter the password you were given to view it.',async pw=>go(await unlock(row,pw)));
     else go(await hydrate(row));
   }catch(e){msg(`<h1>Could not load this demo</h1><p>${esc(e.message||e)}</p>`)}
