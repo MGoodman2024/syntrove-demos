@@ -6,7 +6,6 @@
 
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
-const KEY = Deno.env.get("IPLOCATE_API_KEY") ?? "";
 
 const json = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
@@ -28,6 +27,7 @@ Deno.serve(async (req) => {
   try { b = await req.json(); } catch { return json({ error: "bad json" }, 400); }
   const ip = String(b.ip ?? "").trim(), hash = String(b.ip_hash ?? "");
   if (!/^[0-9a-fA-F:.]{3,45}$/.test(ip) || !/^[0-9a-f]{64}$/.test(hash)) return json({ error: "bad input" }, 400);
+  const KEY = Deno.env.get("IPLOCATE_API_KEY") ?? "";
   if (!KEY) return json({ error: "IPLOCATE_API_KEY is not set" }, 500);
 
   const r = await fetch(`https://iplocate.io/api/lookup/${encodeURIComponent(ip)}`, {
